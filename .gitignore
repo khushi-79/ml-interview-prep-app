@@ -13,10 +13,17 @@ venv/
 env/
 .venv/
 
-# Local database / conversation history
+# Local database / conversation history & sessions
 conversation_history.json
 backend/conversation_history.json
-*.json
+backend/data/sessions/
+backend/data/embedding_cache.json
+*.session.json
+*.log
+logs/
+
+# Keep question bank JSON files tracked
+!backend/data/questions/*.json
 
 # OS / Editor files
 .DS_Store
