@@ -1,0 +1,366 @@
+[
+  {
+    "id": "backend-api-01",
+    "topic": "Backend, APIs & Data Systems",
+    "subtopic": "High-Throughput API Design",
+    "difficulty": "Senior",
+    "tags": [
+      "asyncio",
+      "concurrency",
+      "rate-limiting",
+      "backpressure",
+      "fastapi",
+      "flask"
+    ],
+    "question": "Suppose you are designing a high-throughput backend API serving real-time model inferences and database queries with 10,000 QPS. How would you design worker concurrency, thread/event loop pooling, rate limiting, and backpressure to prevent cascading server crashes?",
+    "rubric": {
+      "key_concepts": [
+        "Separation of I/O-bound and CPU/GPU-bound tasks: Python async event loop handles concurrent I/O (network requests, DB queries), while heavy CPU/GPU model forward passes must be offloaded to thread/process worker pools or dedicated inference servers (Triton/vLLM) to avoid blocking the event loop",
+        "Connection Pooling: database and HTTP client connection pooling (e.g. pgpool, persistent HTTP sessions) to prevent socket exhaustion and handshake latency overhead",
+        "Rate Limiting & Throttling: Token Bucket or Leaky Bucket algorithms (implemented via Redis or distributed API gateway) with distinct per-IP and per-API-key quotas",
+        "Backpressure & Queue Management: bounded worker queues; when queue capacity or latency SLO is exceeded, drop or reject requests early with HTTP 429 / 503 instead of buffering unbounded requests leading to OOM and server thrashing",
+        "Circuit Breakers: fail-fast mechanisms on downstream dependencies (model microservices, databases) to short-circuit repeated timeouts"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Graceful degradation (serving cached predictions or heuristic fallbacks under peak overload)",
+        "Zero-copy serialization (e.g. Protocol Buffers / gRPC vs JSON overhead)"
+      ],
+      "minimum_passing_score": 8
+    },
+    "reference_doc_ids": [
+      "ref_backend_concurrency_and_apis"
+    ],
+    "ideal_answer": "To serve 10,000 QPS reliably: 1) Architecture & Concurrency: Decouple the API ingress from compute. Use an async event-driven gateway (e.g. FastAPI/Uvicorn or Envoy) for async I/O multiplexing. Never run model inference on the event loop thread; route inference requests over gRPC to dedicated model execution engines (Triton Inference Server) with dynamic batching. 2) Resource Management: Enforce connection pooling with strict max-connection and idle timeout limits for databases and internal microservices. 3) Rate Limiting & Backpressure: Implement distributed Token Bucket rate limiting via Redis cluster. Enforce bounded queues in front of workers. If queue latency exceeds the P99 budget, trigger backpressure by shedding load immediately with HTTP 429/503. 4) Resilience: Wrap downstream dependencies in circuit breakers with health checks and exponential backoff, accompanied by distributed tracing (OpenTelemetry) to pinpoint latency spikes."
+  },
+  {
+    "id": "backend-api-02",
+    "topic": "Backend, APIs & Data Systems",
+    "subtopic": "Distributed Data Systems & Idempotency",
+    "difficulty": "Senior",
+    "tags": [
+      "idempotency",
+      "redis",
+      "distributed-locking",
+      "kafka",
+      "eventual-consistency",
+      "transactions"
+    ],
+    "question": "How do you achieve end-to-end idempotency in distributed asynchronous event pipelines (e.g. Kafka consumers processing billing or token quota deductions)? What role do distributed locks (Redlock) or database unique constraints play?",
+    "rubric": {
+      "key_concepts": [
+        "Definition of Idempotency: f(f(x)) = f(x); processing the same event multiple times yields the exact same state and side effects as processing it once",
+        "At-least-once message delivery in Kafka means consumers will inevitably receive duplicate messages during rebalances, network partitions, or consumer crashes before commit",
+        "Idempotency Key / Deduplication Table: Storing an `idempotency_key` or event ID with status (PROCESSING, COMPLETED) inside an ACID database transaction alongside the business state update",
+        "Database Unique Constraints vs Distributed Locks: Relying on a database unique constraint (e.g. `UNIQUE (event_id)`) inside a transactional boundary is generally safer and simpler than distributed locks like Redlock, which can fail under clock skew or GC pauses",
+        "Outbox Pattern: Writing business updates and outgoing event records to the same database transactionally to prevent dual-write inconsistencies between the DB and message broker"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Handling concurrent duplicate requests: second request waits or receives cached result if first is in progress",
+        "TTL / retention window for idempotency keys (e.g. 24-72 hours in Redis or relational store)"
+      ],
+      "minimum_passing_score": 8
+    },
+    "reference_doc_ids": [
+      "ref_distributed_systems_and_idempotency"
+    ],
+    "ideal_answer": "Because distributed brokers like Kafka guarantee at-least-once delivery, consumers must be idempotent: 1) Idempotency Key & Transactional Boundary: Each event carries a unique UUID. The consumer starts a database transaction that attempts to insert the event_id into an `idempotency_records` table with a UNIQUE constraint. If duplicate insertion fails (conflict), the transaction rolls back and the message is acknowledged as already processed. 2) Atomicity: State changes (e.g. user quota deduction) and the idempotency record update commit in the same atomic database transaction. 3) Why Unique Constraints over Distributed Locks: Distributed locks (like Redlock) are subject to clock drift, network delays, and GC pauses causing lock expiration before work finishes. Database atomic constraints or conditional upserts (`INSERT ... ON CONFLICT DO NOTHING`) provide true serializable correctness. 4) The Transactional Outbox Pattern ensures subsequent events published to other queues only emit once the DB commit succeeds."
+  },
+  {
+    "id": "backend-api-03",
+    "topic": "Backend, APIs & Data Systems",
+    "subtopic": "RESTful API Standards & Error Handling",
+    "difficulty": "Mid",
+    "tags": [
+      "rest",
+      "api-design",
+      "http-status-codes",
+      "crud",
+      "idempotent-methods"
+    ],
+    "question": "What principles govern idiomatic REST API design regarding URI resource naming, HTTP verbs (GET, POST, PUT, PATCH, DELETE), and proper status code selection (400, 401, 403, 404, 409, 422)?",
+    "rubric": {
+      "key_concepts": [
+        "Resource-oriented URIs: Use plural nouns for resources (e.g., `/api/v1/evaluations/42`), avoiding verbs in paths (avoid `/api/v1/getEvaluations` or `/api/v1/deleteUser`)",
+        "HTTP Verb semantics: GET (read, safe & idempotent), POST (create new resource, non-idempotent), PUT (replace entire resource, idempotent), PATCH (partial resource update), DELETE (remove resource, idempotent)",
+        "Authentication vs Authorization: 401 Unauthorized means 'Unauthenticated' (missing or invalid token/credentials); 403 Forbidden means 'Authenticated, but lacking permissions'",
+        "Client Error selection: 400 Bad Request (malformed syntax/bad query), 404 Not Found (resource ID does not exist), 409 Conflict (duplicate unique key / state violation), 422 Unprocessable Entity (syntactically valid JSON but schema/validation constraint failed)",
+        "Idempotency: Re-executing PUT or DELETE multiple times leaves the system in the exact same resource state as executing it once"
+      ],
+      "trade_offs_and_edge_cases": [
+        "PUT vs PATCH payload sizes and race conditions in concurrent partial updates",
+        "Standardized error response schemas (e.g. RFC 7807 Problem Details for HTTP APIs)"
+      ],
+      "minimum_passing_score": 7
+    },
+    "reference_doc_ids": [
+      "ref_backend_concurrency_and_apis"
+    ],
+    "ideal_answer": "1) URIs: Use nouns representing resources rather than verbs (e.g., `POST /api/evaluations` instead of `/api/createEvaluation`). Structure hierarchical relations cleanly (e.g., `/users/{id}/sessions`). 2) Verbs & Idempotency: GET retrieves data without modifying state (safe/idempotent). POST creates non-idempotently. PUT replaces the resource representation in full (idempotent). PATCH partially modifies fields. DELETE removes resources (idempotent). 3) Status Codes: 200 OK for successful reads/updates, 201 Created for POSTs with Location header. For errors: 400 for malformed JSON; 401 for unauthenticated (missing/expired JWT); 403 for unauthorized (valid user, but insufficient role); 404 if the resource does not exist; 409 for conflict (e.g. duplicate email); and 422 for pydantic/schema validation errors. Never return HTTP 200 with `{ status: 'error' }` inside."
+  },
+  {
+    "id": "backend-api-04",
+    "topic": "Backend, APIs & Data Systems",
+    "subtopic": "Database Indexing & Performance",
+    "difficulty": "Mid",
+    "tags": [
+      "indexing",
+      "b-tree",
+      "composite-index",
+      "sql",
+      "query-optimization",
+      "postgresql"
+    ],
+    "question": "How does a B-Tree index accelerate SQL queries in relational databases (PostgreSQL/MySQL)? Why does column ordering matter in composite indexes (the Leftmost Prefix Rule), and what is the write-performance trade-off of indexing?",
+    "rubric": {
+      "key_concepts": [
+        "B-Tree structure: Balanced multi-way search tree where leaf nodes contain indexed values and record pointers (tuples/TIDs), kept sorted and connected as a doubly linked list for fast range scans",
+        "Complexity: O(log N) point lookup and range scan navigation vs O(N) full table scan",
+        "Leftmost Prefix Rule: A composite index on `(col_a, col_b, col_c)` can only optimize queries filtering on `col_a`, or `col_a AND col_b`, or `col_a AND col_b AND col_c`. It cannot be utilized if `col_a` is omitted from the WHERE clause because the tree is sorted primarily by `col_a`",
+        "Cardinality: Place highest-selectivity columns first unless range filters are involved; a range operator (e.g., `col_b > 10`) prevents subsequent columns in the index from being used for equality lookups",
+        "Write Amplification & Overhead: Every INSERT, UPDATE (to indexed columns), and DELETE requires updating all corresponding B-Trees, increasing disk I/O, lock contention, and storage bloat"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Covering Index (Index-Only Scan) using `INCLUDE` clause to avoid random page heap lookups",
+        "Over-indexing tables leading to high write latencies and vacuum/maintenance overhead"
+      ],
+      "minimum_passing_score": 7
+    },
+    "reference_doc_ids": [
+      "ref_distributed_systems_and_idempotency"
+    ],
+    "ideal_answer": "1) B-Tree Mechanics: A B-Tree keeps data sorted hierarchically across fixed-size pages. Searching performs O(log N) page traversals from root to leaf to locate matching row pointers (TIDs). Because leaf pages form a doubly linked list, range queries (`BETWEEN`, `>`, `<`) simply locate the first leaf and walk forward horizontally. 2) Composite Indexes & Leftmost Prefix: An index on `(tenant_id, created_at, status)` is sorted primarily by `tenant_id`, secondarily by `created_at`, then `status`. A query filtering on `status` alone cannot use this index because entries are not ordered globally by `status`. Column order must match query access patterns: equality filters first, followed by range filters. 3) Write Trade-off: While indexes provide massive read acceleration, every table insert or delete must update every secondary index on that table, causing write amplification, index fragmentation, and buffer cache pressure. Unused indexes must be systematically pruned."
+  },
+  {
+    "id": "backend-api-05",
+    "topic": "Backend, APIs & Data Systems",
+    "subtopic": "Python Concurrency & Memory Model",
+    "difficulty": "Mid",
+    "tags": [
+      "python",
+      "asyncio",
+      "threading",
+      "multiprocessing",
+      "gil",
+      "concurrency"
+    ],
+    "question": "In Python backend development, how do you choose between `asyncio`, `threading`, and `multiprocessing`? Explain how the Global Interpreter Lock (GIL) dictates this choice for I/O-bound versus CPU-bound tasks.",
+    "rubric": {
+      "key_concepts": [
+        "The GIL (Global Interpreter Lock): A mutex in CPython that prevents multiple native threads from executing Python bytecode simultaneously in a single process, protecting reference counting memory management",
+        "I/O-Bound Workloads: Network calls, database queries, and filesystem reads spend most of their time waiting for external I/O. The GIL is released during system calls and I/O operations",
+        "asyncio: Single-threaded, cooperative multitasking using an event loop with non-blocking I/O (epoll/kqueue). Extremely lightweight: supports tens of thousands of concurrent connections with minimal memory overhead",
+        "threading: Preemptive multitasking using OS threads. Ideal for I/O-bound operations that use blocking libraries without async support, or C-extensions (like NumPy/OpenCV) that release the GIL during heavy numeric loops",
+        "multiprocessing: Spawns separate OS processes, each with its own Python interpreter, memory space, and GIL. Essential for CPU-bound tasks (tokenization, image resizing, heavy data parsing) to achieve true multi-core parallel execution"
+      ],
+      "trade_offs_and_edge_cases": [
+        "IPC (Inter-Process Communication) and serialization (pickle) overhead in multiprocessing vs shared memory",
+        "Never run blocking synchronous code or CPU-heavy loops directly inside an asyncio event loop thread"
+      ],
+      "minimum_passing_score": 7
+    },
+    "reference_doc_ids": [
+      "ref_backend_concurrency_and_apis"
+    ],
+    "ideal_answer": "1) The GIL: In CPython, the GIL restricts bytecode execution to one thread at a time per process. For I/O operations (network, DB sockets), the thread releases the GIL while waiting for the OS, making multi-threading or async feasible for I/O. For pure CPU computations, threading provides zero speedup across multiple cores due to lock contention. 2) Choice Rules: Use `asyncio` for high-concurrency I/O-bound applications (like FastAPI / web gateways handling thousands of persistent client connections) because lightweight coroutines have minimal memory overhead compared to OS threads. Use `threading` when integrating synchronous, blocking third-party I/O libraries or C-extensions (NumPy, Cython) that release the GIL explicitly. Use `multiprocessing` for CPU-intensive tasks (image augmentation, embeddings computation, data transforms) because separate OS processes run on independent cores with separate GILs, paying the trade-off of inter-process serialization (pickling) overhead."
+  },
+  {
+    "id": "backend-api-06",
+    "topic": "Backend, APIs & Data Systems",
+    "subtopic": "Python Data Structures",
+    "difficulty": "Basic",
+    "tags": [
+      "python",
+      "data-structures",
+      "list",
+      "dict",
+      "set",
+      "deque",
+      "time-complexity"
+    ],
+    "question": "Compare Python's core collection data structures: `list`, `dict`, `set`, and `deque` (`collections.deque`). Explain their average and worst-case time complexities for lookup, insertion, and deletion, and describe a real-world backend scenario where choosing a `deque` over a `list` is critical.",
+    "rubric": {
+      "key_concepts": [
+        "list: Dynamic array. O(1) amortized append and index access O(1), but O(n) insertion/deletion at index 0 or arbitrary positions due to element memory shifting",
+        "deque: Doubly-linked list of fixed-size blocks. O(1) appends and pops from both ends (appendleft, popleft). Slower O(n) random index access",
+        "dict: Hash table. Average O(1) key lookup, insertion, and deletion using hash functions and open addressing with quadratic probing; keys must be hashable and implement __hash__ and __eq__",
+        "set: Hash table with keys only (no values). Average O(1) membership testing ('in'), union, intersection, and set difference",
+        "Critical scenario: Queues, rate limiters, or BFS traversals where elements are repeatedly inserted and popped from the front. Using list.pop(0) causes quadratic O(n^2) total execution time; collections.deque.popleft() guarantees linear O(n) time"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Memory overhead of dict/set due to sparse table load factors vs compact contiguous array in list",
+        "Hash collisions degrading dict/set lookups to O(n) worst-case"
+      ],
+      "minimum_passing_score": 7
+    },
+    "reference_doc_ids": [
+      "ref_backend_concurrency_and_apis"
+    ],
+    "ideal_answer": "1) Structure Comparisons: `list` is a contiguous dynamic array with O(1) amortized append and O(1) random index access, but O(n) insertion/deletion from the front because all subsequent elements must be shifted in memory. `deque` is a doubly-linked list of blocks providing true O(1) appends and pops from both ends (`appendleft`, `popleft`), but O(n) random index access. `dict` and `set` are hash table implementations providing O(1) average-case lookup, insert, and delete based on object hashing (`__hash__` and `__eq__`), with O(n) worst-case under hash collisions. 2) When to choose deque: In FIFO queues, rate limit sliding windows, or graph BFS queues where elements are popped from the head. Calling `list.pop(0)` on an n-element list re-allocates and copies memory for every operation, turning a 100,000-item queue drain into an O(n^2) bottleneck. `collections.deque.popleft()` executes in O(1) time without memory copying."
+  },
+  {
+    "id": "backend-api-07",
+    "topic": "Backend, APIs & Data Systems",
+    "subtopic": "Generators & Iterators",
+    "difficulty": "Mid",
+    "tags": [
+      "python",
+      "generators",
+      "iterators",
+      "yield",
+      "memory-optimization",
+      "streaming"
+    ],
+    "question": "How do Python generators (`yield`) work under the hood, and how do they differ from standard functions that return lists? Explain how generators and iterator protocols prevent Out-Of-Memory (OOM) errors in production backend data ingestion pipelines.",
+    "rubric": {
+      "key_concepts": [
+        "Generator mechanics: Functions containing the 'yield' keyword return a generator object implementing the iterator protocol (__iter__ and __next__)",
+        "State preservation: When 'yield' is encountered, the generator's local execution frame (stack variables, instruction pointer) is frozen and control returns to the caller; subsequent calls to next() resume execution immediately after the yield statement",
+        "Memory footprint: Standard list functions eagerly compute and materialize all elements in RAM simultaneously (O(N) space); generators lazily produce elements on demand (O(1) auxiliary memory regardless of dataset size)",
+        "Streaming ingestion: Processing gigabyte-scale CSVs, database server-side cursors, or JSON logs line-by-line via generator pipelines so memory consumption remains constant even for multi-gigabyte or infinite streams",
+        "StopIteration exception: Raised automatically when the generator finishes execution or returns, cleanly terminating 'for' loops"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Generators are single-pass (cannot be rewound or indexed like lists without re-evaluating)",
+        "Cannot determine length (len()) without exhausting the generator"
+      ],
+      "minimum_passing_score": 7
+    },
+    "reference_doc_ids": [
+      "ref_backend_concurrency_and_apis"
+    ],
+    "ideal_answer": "1) How generators work: When a Python function contains `yield`, calling it returns a generator object without executing the body immediately. When `next()` is called, the function executes until it reaches `yield`, yields the value, and suspends its execution state (local variables and instruction pointer in the stack frame). Subsequent `next()` calls resume execution right where it paused until the function completes and raises `StopIteration`. 2) Preventing OOM: Standard functions construct and return an entire collection (e.g. `[row for row in db]`), requiring memory proportional to the full dataset size O(N). If parsing a 10 GB access log, this triggers an immediate OOM crash. A generator yields one line or chunk at a time, keeping only the active record in RAM (O(1) memory). 3) Tradeoffs: Generators are lazy and single-pass — you cannot seek backward, index directly (`gen[5]`), or call `len(gen)` without consuming them into a materialized list."
+  },
+  {
+    "id": "backend-api-08",
+    "topic": "Backend, APIs & Data Systems",
+    "subtopic": "Relational Databases & SQL Joins",
+    "difficulty": "Basic",
+    "tags": [
+      "sql",
+      "databases",
+      "joins",
+      "inner-join",
+      "left-join",
+      "cross-join",
+      "acid"
+    ],
+    "question": "Explain the differences between SQL `INNER JOIN`, `LEFT JOIN`, `RIGHT JOIN`, and `FULL OUTER JOIN`. What is a `CROSS JOIN`, and why can it cause severe performance degradation in production databases?",
+    "rubric": {
+      "key_concepts": [
+        "INNER JOIN: Returns rows when there is a match in both the left and right tables based on the ON predicate; non-matching rows from both sides are discarded",
+        "LEFT JOIN (LEFT OUTER JOIN): Returns all records from the left table, and matching records from the right table; if no match exists, NULL values are populated for right-table columns",
+        "RIGHT JOIN: Returns all records from the right table, and matched rows from the left table; unmatched left columns populate with NULL",
+        "FULL OUTER JOIN: Returns all records when there is a match in either left or right table, filling with NULL wherever a counterpart is missing",
+        "CROSS JOIN: Produces the Cartesian product of two tables (every row in table A paired with every row in table B), resulting in M * N rows. If Table A has 100,000 rows and Table B has 100,000 rows, a CROSS JOIN generates 10,000,000,000 rows, consuming massive memory, disk temp space, and CPU"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Accidental CROSS JOIN caused by omitting or misconfiguring the ON / WHERE clause in older SQL comma-join syntax",
+        "Impact of missing foreign key indexes on join performance (nested loop vs hash join vs merge join)"
+      ],
+      "minimum_passing_score": 7
+    },
+    "reference_doc_ids": [
+      "ref_backend_concurrency_and_apis"
+    ],
+    "ideal_answer": "1) Join Types: `INNER JOIN` returns only the rows where the join predicate matches in both tables. `LEFT JOIN` returns all rows from the left table, matching rows from the right, and `NULL` for missing right attributes. `RIGHT JOIN` is the mirror opposite (all right rows preserved). `FULL OUTER JOIN` retains all records from both tables, filling with `NULL` wherever a join key is absent on either side. 2) CROSS JOIN: Computes the Cartesian product, pairing every single row in Table A with every row in Table B without conditions, producing M × N rows. In production, if Table A has 100,000 users and Table B has 50,000 transactions, an accidental CROSS JOIN yields 5 billion rows, immediately exhausting database temp tablespace, saturating I/O, and causing server denial of service."
+  },
+  {
+    "id": "backend-api-09",
+    "topic": "Backend, APIs & Data Systems",
+    "subtopic": "Database Indexing & B-Trees",
+    "difficulty": "Mid",
+    "tags": [
+      "sql",
+      "indexing",
+      "b-tree",
+      "composite-index",
+      "query-planner",
+      "selectivity"
+    ],
+    "question": "Explain how B-Tree indexes accelerate database queries. What is the 'Leftmost Prefix' rule for composite indexes, and how does index selectivity determine whether the query planner uses an index or falls back to a sequential table scan?",
+    "rubric": {
+      "key_concepts": [
+        "B-Tree Structure: Self-balancing multi-way search tree where leaf nodes form a doubly-linked list. Provides O(log N) search, insertion, and deletion, and fast O(log N + K) range scans via leaf node traversals",
+        "Composite Index: An index defined on multiple columns, e.g. (tenant_id, status, created_at)",
+        "Leftmost Prefix Rule: Queries can utilize a composite index only if the search condition includes the leading (leftmost) column of the index definition. A query on (tenant_id) or (tenant_id, status) uses the index, but a query filtering only on (status) or (created_at) cannot traverse the tree from the root",
+        "Index Selectivity: The ratio of distinct values (cardinality) to total rows. High selectivity (e.g. user_id, email, UUID) approaches 1.0; low selectivity (e.g. is_active boolean, status enum) is near 0",
+        "Query Planner Decisions: If a column has low selectivity (e.g. filtering 'is_active = True' when 90% of rows are True), reading via index requires random I/O for 90% of heap pages, which is slower than a sequential disk scan. The query planner will intentionally bypass the index and perform a full table scan"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Covering Index: When all columns required by the SELECT and WHERE clauses are present in the index itself, avoiding costly table heap lookups (Index Only Scan)",
+        "Write amplification: Every additional index adds write and locking overhead to INSERT, UPDATE, and DELETE operations"
+      ],
+      "minimum_passing_score": 7
+    },
+    "reference_doc_ids": [
+      "ref_backend_concurrency_and_apis"
+    ],
+    "ideal_answer": "1) B-Tree Mechanics: B-Trees keep data sorted across multi-way nodes, providing O(log N) point lookups (`=`) and range lookups (`BETWEEN`, `<`, `>`). Because leaves are linked sequentially, range scans traverse the tree to the lower bound and then follow leaf pointers without re-traversing the root. 2) Leftmost Prefix Rule: On a composite index `(tenant_id, status, created_at)`, keys are sorted first by `tenant_id`, then by `status`, then by `created_at`. A query filtering by `tenant_id` or `tenant_id AND status` leverages the tree; but a query filtering only on `status` cannot use the index because values are not globally sorted by `status` alone. 3) Index Selectivity: Selectivity is `cardinality / total_rows`. When selectivity is high (unique email or UUID), index traversal touches a tiny fraction of data. If selectivity is very low (a boolean flag where 85% of records are `true`), reading the index plus random disk seeks to fetch heap rows is significantly slower than sequential block reading. The optimizer will accurately choose a full table scan."
+  },
+  {
+    "id": "backend-api-10",
+    "topic": "Backend, APIs & Data Systems",
+    "subtopic": "Core DSA — Graph & Tree Traversals",
+    "difficulty": "Basic",
+    "tags": [
+      "dsa",
+      "bfs",
+      "dfs",
+      "graphs",
+      "trees",
+      "complexity",
+      "shortest-path"
+    ],
+    "question": "Compare Breadth-First Search (BFS) and Depth-First Search (DFS) for graphs and trees. When is BFS guaranteed to find the shortest path, and what are their respective time and space complexities?",
+    "rubric": {
+      "key_concepts": [
+        "BFS traversal mechanism: Explores nodes level-by-level using a FIFO queue (collections.deque). Visits all neighbors at distance d before moving to distance d+1",
+        "DFS traversal mechanism: Explores as deep as possible along each branch before backtracking, implemented using recursion (call stack) or an explicit LIFO stack",
+        "Shortest path guarantee: In unweighted graphs (or graphs where all edge weights are identical), BFS guarantees finding the shortest path (minimum edge count) because it expands nodes in strictly non-decreasing order of distance from the source. DFS does NOT guarantee shortest path",
+        "Time Complexity: Both BFS and DFS run in O(V + E) time for adjacency list graph representations, where V is vertices and E is edges",
+        "Space Complexity: BFS requires O(V) memory to hold the queue (at worst, the maximum width of the graph or O(b^d)). DFS requires O(H) space for recursion depth/stack, where H is graph/tree height (O(log V) for balanced trees, O(V) for degenerate linked lists)"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Cycle detection: Both require a 'visited' set to prevent infinite loops in cyclic graphs",
+        "Memory exhaustion in BFS when branching factor b is large across deep levels"
+      ],
+      "minimum_passing_score": 7
+    },
+    "reference_doc_ids": [
+      "ref_backend_concurrency_and_apis"
+    ],
+    "ideal_answer": "1) Core Differences: BFS visits nodes level-by-level using a FIFO queue, exhausting all vertices at distance k before exploring distance k+1. DFS plunges deep along an edge path until it hits a leaf or visited vertex, then backtracks using a stack or recursion. 2) Shortest Path: In an unweighted graph, BFS is mathematically guaranteed to find the shortest path between start and target vertices on first encounter because paths are evaluated in ascending order of edge length. DFS can take a convoluted 10-hop path before ever exploring an adjacent 1-hop path. 3) Complexities: Both algorithms take O(V + E) time to visit all vertices and edges. Space complexity: BFS uses O(V) memory to maintain the queue (proportional to the tree width or branching factor b^d); DFS uses O(H) memory for the stack height, which is O(log V) in balanced trees but O(V) in worst-case skewed paths."
+  },
+  {
+    "id": "backend-api-11",
+    "topic": "Backend, APIs & Data Systems",
+    "subtopic": "Core DSA — Two Pointers & Sliding Window",
+    "difficulty": "Mid",
+    "tags": [
+      "dsa",
+      "two-pointers",
+      "sliding-window",
+      "hash-map",
+      "algorithms",
+      "time-complexity"
+    ],
+    "question": "Explain the Two Pointers and Sliding Window algorithmic patterns. How do they reduce $O(n^2)$ nested loops to $O(n)$ linear time, and in what scenarios is a Hash Map preferred over Two Pointers?",
+    "rubric": {
+      "key_concepts": [
+        "Two Pointers: Maintains two indices traversing an array in opposite directions (left=0, right=len-1 for sorted pair search) or same direction (fast/slow runner for cycle detection or in-place compaction). By eliminating redundant inner loop iterations, it evaluates sorted candidates in O(n) time with O(1) space",
+        "Sliding Window: A sub-array window [left, right] that expands rightward to satisfy a constraint and contracts leftward when a condition is violated. Avoids re-computing sums or character frequencies from scratch, updating window state in O(1) amortized step time",
+        "Reduction to O(n): Because each pointer moves monotonically in one direction from 0 to n, the total pointer movements across the entire algorithm are bounded by 2n, achieving guaranteed O(n) linear runtime vs O(n^2) nested loops",
+        "When Hash Map is preferred: When data is unsorted and sorting would break order requirements or take O(n log n) time, or when fast O(1) arbitrary key-value frequency lookups across non-contiguous elements are required (e.g. Two Sum on unsorted arrays, or grouping anagrams)"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Two Pointers requires sorting (which costs O(n log n) time if not already sorted) or monotonic properties",
+        "Hash Map requires O(n) auxiliary memory vs O(1) space for Two Pointers"
+      ],
+      "minimum_passing_score": 7
+    },
+    "reference_doc_ids": [
+      "ref_backend_concurrency_and_apis"
+    ],
+    "ideal_answer": "1) Two Pointers & Sliding Window: Both patterns convert O(n^2) brute-force nested loops into O(n) linear scans by moving boundary pointers monotonically. In Two Pointers (e.g. 2-Sum on a sorted array), `left` starts at 0 and `right` at `n-1`; if `sum < target`, `left` increments; if `sum > target`, `right` decrements. In Sliding Window, a right pointer expands the window to capture valid sub-arrays while a left pointer shrinks it when violated, maintaining running aggregates in O(1) step time. Because each pointer visits each element at most once, total runtime is O(n) with O(1) extra space. 2) When to use a Hash Map: Use a Hash Map when input cannot be sorted (or sorting costs O(n log n) where O(n) one-pass lookup is needed, such as classic unsorted Two Sum), or when tracking non-contiguous frequency lookups (e.g. subarray sum equals K with negative numbers, where window monotonicity fails)."
+  }
+]

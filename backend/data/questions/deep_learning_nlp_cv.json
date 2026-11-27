@@ -1,0 +1,164 @@
+[
+  {
+    "id": "dl-nlp-01",
+    "topic": "Deep Learning / CV / NLP",
+    "subtopic": "Transformer Architectures",
+    "difficulty": "Senior",
+    "tags": [
+      "transformers",
+      "normalization",
+      "layer-norm",
+      "batch-norm",
+      "pre-ln",
+      "post-ln"
+    ],
+    "question": "Why is Layer Normalization favored over Batch Normalization in Transformer models, and what is the difference between Pre-LN and Post-LN architectures regarding gradient stability?",
+    "rubric": {
+      "key_concepts": [
+        "Batch Normalization computes mean and variance across the batch dimension (N, C, H, W) for each channel; in sequence models, batches have variable sequence lengths, requiring padding which skews batch statistics",
+        "BN depends on batch size: small batch sizes during training or single-sample inference (batch size = 1) cause unstable or mismatched mean/variance calculations",
+        "Layer Normalization computes statistics across the feature/embedding dimension (hidden_dim) for each individual token independently, invariant to batch size and sequence padding",
+        "Post-LN applies normalization after the residual connection: x_{l+1} = LN(x_l + Sublayer(x_l)). The gradient through the residual stream is scaled by layer norm derivatives, causing gradient vanishing/explosion near the early layers and requiring strict warm-up learning rate schedules",
+        "Pre-LN applies normalization on the sublayer input before the residual addition: x_{l+1} = x_l + Sublayer(LN(x_l)). This keeps the clean residual identity highway intact (x_L = x_0 + sum Sublayers), stabilizing gradients and allowing training without warmup, though with slight representation capacity differences at deep layers"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Pre-LN is the modern default (e.g. GPT, LLaMA), while original Transformer was Post-LN",
+        "RMSNorm is a common variation of LayerNorm that omits mean centering and only scales by root mean square, reducing memory bandwidth by ~10-15%"
+      ],
+      "minimum_passing_score": 7
+    },
+    "reference_doc_ids": [
+      "ref_transformer_normalization_blocks"
+    ],
+    "ideal_answer": "BatchNorm computes statistics across the mini-batch dimension. In NLP/sequence models, variable sequence lengths (padding tokens) and memory-constrained small batch sizes make batch-level statistics noisy and biased. LayerNorm solves this by normalizing across the feature/hidden dimension for each token independently, making it invariant to batch size and sequence length. In terms of layer ordering: Post-LN applies LayerNorm after adding the residual connection. This perturbs the identity path, causing gradients to scale exponentially through LN backprop in deep networks, demanding delicate learning rate warmup to avoid divergence. Pre-LN places LayerNorm inside the branch before the sublayer and adds directly to the identity residual stream. This preserves an unhampered gradient highway directly from output to input, making deep Transformers substantially more stable to train without warmup schedules."
+  },
+  {
+    "id": "dl-nlp-02",
+    "topic": "Deep Learning / CV / NLP",
+    "subtopic": "Attention Mechanisms",
+    "difficulty": "Senior",
+    "tags": [
+      "flash-attention",
+      "io-awareness",
+      "gpu-memory",
+      "sram",
+      "hbm",
+      "softmax-tiling"
+    ],
+    "question": "What is FlashAttention, how does it address the memory and IO bottleneck of standard Scaled Dot-Product Attention, and why does it achieve an exact rather than approximate attention computation?",
+    "rubric": {
+      "key_concepts": [
+        "Standard Attention computes S = Q * K^T (N x N), P = softmax(S), O = P * V. For long sequences N, materializing the N x N attention matrix into GPU High Bandwidth Memory (HBM) costs O(N^2) memory and is IO/memory-bandwidth bound rather than compute bound",
+        "FlashAttention is an IO-aware algorithm that never writes or reads the full N x N matrix to/from HBM; it computes attention block-by-block directly in fast GPU on-chip SRAM",
+        "Tiling technique: divides Q, K, and V into blocks that fit entirely into on-chip SRAM",
+        "Online Softmax: maintains running max and sum of exponentials to compute softmax incrementally across blocks without needing the full row materialized beforehand",
+        "Exact Attention: FlashAttention produces the exact same numerical result (within floating point precision) as standard attention, unlike sparse or low-rank approximations (such as Linformer or Performer)"
+      ],
+      "trade_offs_and_edge_cases": [
+        "During the backward pass, FlashAttention recomputes intermediate attention values on SRAM from stored Q, K, V rather than reading intermediate N x N matrices from HBM, saving substantial memory at the cost of modest FLOPS",
+        "FlashAttention-2 further improves work partitioning across warps and reduces non-matmul operations"
+      ],
+      "minimum_passing_score": 8
+    },
+    "reference_doc_ids": [
+      "ref_flash_attention_and_gpu_memory"
+    ],
+    "ideal_answer": "Standard scaled dot-product attention computes and writes intermediate N x N matrices (Q*K^T and softmax weights) to GPU High Bandwidth Memory (HBM). Because GPU computation (FLOPs) is vastly faster than HBM read/write memory bandwidth, attention is memory-bound. FlashAttention treats GPU memory hierarchy explicitly: it tiles Q, K, and V into blocks loaded directly into fast on-chip SRAM. Using the 'online softmax' algorithm (tracking running row maximums and normalization accumulators), it updates output blocks incrementally without ever materializing the O(N^2) attention matrix in HBM. During backpropagation, it recomputes attention on SRAM rather than caching activations in HBM. Because it performs exact mathematical tiling rather than low-rank or sparse factorization, it is an exact attention algorithm with zero quality degradation and up to 2-4x speedups."
+  },
+  {
+    "id": "dl-nlp-03",
+    "topic": "Deep Learning / CV / NLP",
+    "subtopic": "Attention Foundations",
+    "difficulty": "Mid",
+    "tags": [
+      "multi-head-attention",
+      "dot-product",
+      "queries-keys-values",
+      "scaling-factor"
+    ],
+    "question": "Walk through the mathematical intuition of Multi-Head Attention. Why do we project into Query, Key, and Value vectors, why is the dot product divided by sqrt(d_k), and what advantage does multiple heads provide over a single large attention head?",
+    "rubric": {
+      "key_concepts": [
+        "Q, K, V roles: Query (what am I looking for?), Key (what do I offer?), Value (what information do I transmit if selected?)",
+        "Attention formula: Attention(Q, K, V) = softmax(Q * K^T / sqrt(d_k)) * V",
+        "Scaling factor 1 / sqrt(d_k): For large head dimensions d_k, the dot product sum has mean 0 and variance d_k. Without scaling, dot products grow large in magnitude, pushing softmax into regions with near-zero gradients (saturation), leading to vanishing gradients",
+        "Multi-Head benefits: Instead of computing a single attention function of dimension d_model, MHA projects Q, K, V with h different learned linear projections to dimension d_k = d_model / h",
+        "Subspace specialization: Multiple heads allow the model to jointly attend to information from different representation subspaces at different positions (e.g. one head attends to syntactic subject-verb agreements, another to pronoun references, another to adjacent tokens)"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Compute efficiency: total computational cost of h heads of dimension d_k is identical to single head of dimension d_model (since h * d_k = d_model)",
+        "Overhead from matrix splitting and concatenation"
+      ],
+      "minimum_passing_score": 7
+    },
+    "reference_doc_ids": [
+      "ref_transformers_multihead_attention"
+    ],
+    "ideal_answer": "1) Q, K, V Intuition: Input embeddings are linearly projected into Queries (retrieval criteria), Keys (indexing attributes), and Values (actual content payload). Attention scores are computed via similarity dot products Q * K^T. 2) Scaling by sqrt(d_k): When d_k is large, the variance of the dot product sum equals d_k. Unscaled values explode into the tails of the softmax distribution, where derivatives are virtually zero, causing severe gradient vanishing. Dividing by sqrt(d_k) preserves unit variance and healthy gradients. 3) Multi-Head vs Single Head: A single head forces the model to average all pairwise relationships into one distribution. By partitioning d_model into h heads of size d_k, each head can independently attend to distinct semantic and syntactic subspaces (e.g., grammatical dependencies, temporal sequence markers, and coreference resolution) with no additional computational complexity."
+  },
+  {
+    "id": "dl-nlp-04",
+    "topic": "Deep Learning / CV / NLP",
+    "subtopic": "Neural Network Optimization",
+    "difficulty": "Mid",
+    "tags": [
+      "vanishing-gradients",
+      "residual-connections",
+      "relu",
+      "initialization",
+      "backprop"
+    ],
+    "question": "How do vanishing and exploding gradients occur during deep network backpropagation, and how do modern architectural techniques (activations, initializations, and skip connections) resolve them?",
+    "rubric": {
+      "key_concepts": [
+        "Vanishing gradient mechanism: In deep networks, the gradient at layer l is multiplied through the chain rule by weight matrices and activation derivatives: prod_{j=l}^L W_j^T * diag(sigma'(z_j)). Sigmoid/Tanh activations have maximum derivatives of 0.25 and 1.0, causing exponential attenuation toward zero in early layers",
+        "Exploding gradient mechanism: When weight matrix eigenvalues exceed 1, repeated matrix multiplication causes gradients to grow exponentially, resulting in numerical overflow / NaN weights",
+        "Non-saturating activations: ReLU (derivative = 1 for z > 0) and GELU eliminate activation gradient attenuation for positive inputs",
+        "Weight initialization: He (Kaiming) and Xavier (Glorot) initialization scale initial weights by 2 / fan_in to preserve activation and gradient variance across layer depths",
+        "Residual Connections (ResNets): Adds identity bypass x_{l+1} = x_l + F(x_l). The gradient dLoss/dx_l = dLoss/dx_{l+1} * (I + dF/dx_l). The identity matrix I guarantees that gradients flow backwards across arbitrary depth without vanishing"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Dying ReLU problem (neurons permanently inactive when inputs remain negative) mitigated by Leaky ReLU, ELU, or GELU",
+        "Gradient clipping to explicitly prevent exploding gradients in RNNs and LLMs"
+      ],
+      "minimum_passing_score": 7
+    },
+    "reference_doc_ids": [
+      "ref_neural_network_gradient_dynamics"
+    ],
+    "ideal_answer": "1) Cause: By the chain rule, backpropagation repeatedly multiplies error gradients by weight matrices and activation derivatives across layers. In classical networks with Sigmoid activations (max derivative 0.25), gradients decay exponentially to zero in early layers (vanishing gradients). Conversely, poorly scaled weights with spectral norms >1 lead to exponential explosion. 2) Solutions: Modern deep networks use three synergistic fixes: First, non-saturating activations like ReLU and GELU have constant derivative of 1 for positive activations, preventing derivative shrinkage. Second, He (Kaiming) initialization scales weights based on layer fan-in (Var(W) = 2 / n_in), ensuring signals neither explode nor vanish during forward and backward passes. Third, residual skip connections (x + F(x)) ensure an unobstructed identity gradient path directly to early layers, enabling models to scale to hundreds of layers."
+  },
+  {
+    "id": "dl-nlp-05",
+    "topic": "Deep Learning / CV / NLP",
+    "subtopic": "Activation Functions",
+    "difficulty": "Basic",
+    "tags": [
+      "activation-functions",
+      "relu",
+      "sigmoid",
+      "gelu",
+      "vanishing-gradient",
+      "non-linearity"
+    ],
+    "question": "What is the purpose of activation functions in neural networks? Compare Sigmoid, ReLU, and GELU: why did ReLU largely replace Sigmoid in hidden layers, and what is the 'dying ReLU' problem?",
+    "rubric": {
+      "key_concepts": [
+        "Purpose of Activation Functions: Introducing non-linear transformations into the network. Without non-linear activations, stacking multiple linear layers collapses mathematically into a single linear transformation: W2 * (W1 * x) = (W2 * W1) * x = W_combined * x",
+        "Sigmoid Limitations: sigma(z) = 1 / (1 + e^-z). Saturates at 0 and 1 for large positive or negative inputs, where derivative sigma'(z) approaches 0. When backpropagating through deep layers, multiplying tiny gradients causes vanishing gradients, halting learning",
+        "ReLU Advantages: ReLU(z) = max(0, z). Constant gradient of 1 for all positive inputs (no saturation in the positive regime), computation is ultra-fast (simple thresholding), and promotes sparse representations",
+        "Dying ReLU Problem: If a neuron's weights update such that z <= 0 for all training examples, its gradient becomes permanently 0. The neuron stops updating and becomes permanently inactive ('dead')",
+        "GELU (Gaussian Error Linear Unit): Smooth non-linearity used in Transformers (BERT, GPT). Probabilistically weights inputs by standard Gaussian CDF: GELU(x) = x * Phi(x). Smooth, non-monotonic, and avoids sharp gradient discontinuities"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Leaky ReLU / PReLU / ELU as remedies for dying ReLU",
+        "Sigmoid and Softmax remain standard for binary and multi-class output layers"
+      ],
+      "minimum_passing_score": 7
+    },
+    "reference_doc_ids": [
+      "ref_deep_learning_nlp_cv"
+    ],
+    "ideal_answer": "1) Purpose: Activation functions introduce non-linearity. Without them, any depth of stacked linear layers reduces to a single matrix multiplication (W2 * W1 * x = W_comb * x), rendering deep networks incapable of learning complex functions. 2) Sigmoid vs ReLU: Sigmoid squashes values into (0, 1). Its derivative peaks at 0.25 and approaches 0 for |z| > 4. In deep networks, multiplying these small gradients across 10+ layers causes vanishing gradients, stopping weight updates. ReLU `max(0, x)` has derivative = 1 for all positive inputs, allowing gradients to flow unimpeded without vanishing. It is also 10x faster to compute. 3) Dying ReLU & GELU: If large gradient updates drive a neuron's activation negative for all inputs, its gradient becomes 0 permanently ('dead neuron'). Modern Transformers use GELU `x * Phi(x)`, which provides a smooth, probabilistic non-linearity with non-zero curvature everywhere, improving gradient dynamics."
+  }
+]

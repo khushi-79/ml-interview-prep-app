@@ -1,0 +1,227 @@
+[
+  {
+    "id": "sys-mlops-01",
+    "topic": "System Design & MLOps",
+    "subtopic": "Real-Time Recommendation Systems",
+    "difficulty": "Staff",
+    "tags": [
+      "system-design",
+      "recommendations",
+      "two-stage-retrieval",
+      "feature-store",
+      "low-latency"
+    ],
+    "question": "Architect a real-time recommendation system (e.g. for e-commerce or video feeds) serving 500 million items with a 50ms P99 latency budget. Walk through candidate generation (retrieval), feature store lookups, heavy ranking, and re-ranking / diversity filters.",
+    "rubric": {
+      "key_concepts": [
+        "Two-stage (or multi-stage) funnel architecture: Candidate Generation (Retrieval) narrows 500M items down to ~1,000 candidates in <10ms, followed by Scoring/Ranking down to ~50 items in <30ms, and Re-ranking/Business rules in <10ms",
+        "Candidate Generation: Approximate Nearest Neighbor (ANN) search (HNSW or ScaNN) using two-tower (user-item) embedding models, combined with inverted index heuristics (collaborative filtering, trending, category filters)",
+        "Feature Store Architecture: Low-latency in-memory online store (e.g. Redis, Feast, or Aerospike) for real-time user context and item metadata (<5ms P99), synchronized asynchronously with an offline warehouse/lakehouse (BigQuery/Snowflake)",
+        "Ranking Stage: Deep neural network or gradient-boosted decision trees (GBDT) scoring 1,000 candidates with cross-features (user history x candidate item interactions)",
+        "Re-ranking & Exploration: Deduplication, business filters (inventory/regional constraints), diversity exploration (e.g. Determinantal Point Processes (DPP) or epsilon-greedy), and freshness constraints"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Cold start handling for new users and items using content metadata and contextual bandits",
+        "Feedback loop & position bias mitigation in training data collection"
+      ],
+      "minimum_passing_score": 8
+    },
+    "reference_doc_ids": [
+      "ref_ml_system_design_recommendations"
+    ],
+    "ideal_answer": "Serving 500M items within 50ms requires a cascading funnel architecture: 1) Candidate Generation (~10ms): A two-tower embedding model computes user and item vectors offline or online. We query a distributed ANN vector index (HNSW / ScaNN) to retrieve ~1,000 candidate items, blended with collaborative filtering and trending candidates. 2) Feature Enrichment (~5ms): Query an in-memory Online Feature Store (Redis / Feast) for real-time features (recent clicks, user dwell time, item stock) with batch MGET. 3) Deep Ranking (~25ms): A multi-task ranking model (e.g. DLRM or Transformer Ranker) evaluates the 1,000 candidates, predicting P(Click) and P(Conversion) using early-exit cascades or TensorRT-optimized GPU workers. 4) Re-ranking & Diversity (~5ms): Apply DPP (Determinantal Point Processes) or category interleaving for diversity, filter out out-of-stock items, and apply epsilon-greedy exploration for new items. 5) Real-time Logging: Asynchronously publish impression and click events to Kafka for continuous offline feature computation and model evaluation."
+  },
+  {
+    "id": "sys-mlops-02",
+    "topic": "System Design & MLOps",
+    "subtopic": "Distributed Training & Parallelism",
+    "difficulty": "Staff",
+    "tags": [
+      "distributed-training",
+      "fsdp",
+      "tensor-parallelism",
+      "pipeline-parallelism",
+      "zero"
+    ],
+    "question": "When scaling LLM pre-training across a cluster of 1,024 GPUs, how do you decide between Data Parallelism (DDP/FSDP/ZeRO), Tensor Parallelism (TP), and Pipeline Parallelism (PP)? Explain how network interconnect speeds (NVLink vs InfiniBand) dictate this hierarchy.",
+    "rubric": {
+      "key_concepts": [
+        "Tensor Parallelism (Megatron-LM) splits individual weight matrices (e.g., QKV projections and MLP layers) across GPUs within a single layer; requires all-gather and reduce-scatter collective communications on EVERY forward and backward layer pass",
+        "TP requires extremely high bandwidth with minimal latency, restricting it strictly to intra-node GPUs connected via NVLink (~900 GB/s per GPU)",
+        "Pipeline Parallelism (PP) partitions consecutive layers across different nodes/GPUs, sending activations and gradients across micro-batches (e.g., 1F1B schedule); communication is limited to layer boundaries, suitable for inter-node InfiniBand, though introduces pipeline bubbles",
+        "ZeRO / FSDP (Fully Sharded Data Parallelism) shards optimizer states (ZeRO-1), gradients (ZeRO-2), and model parameters (ZeRO-3) across data-parallel ranks, un-sharding parameters just-in-time via All-Gather before forward/backward and discarding afterward",
+        "3D Parallelism combination: TP inside NVLink node (e.g., TP=8), PP across high-speed InfiniBand switches, and FSDP/DP across the remaining cluster scale to eliminate redundant memory"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Activation checkpointing (recomputation) to trade FLOPs for memory savings",
+        "FlashAttention integration to fit larger sequence lengths without extra memory parallelism"
+      ],
+      "minimum_passing_score": 8
+    },
+    "reference_doc_ids": [
+      "ref_distributed_training_parallelism"
+    ],
+    "ideal_answer": "Training large models across 1,024 GPUs demands 3D Parallelism mapped directly to the hardware interconnect hierarchy: 1) Tensor Parallelism (TP): Because TP shards weight matrices within layers, it performs multiple All-Reduce operations per layer. This high-frequency communication must stay within an 8-GPU node connected by ultra-fast NVLink (up to 900 GB/s). 2) Pipeline Parallelism (PP): Models that exceed a single node's total memory are split across layer groups (e.g. PP=4 or 8). PP only sends boundary activations/gradients across micro-batches, so its lower communication volume is well-suited for inter-node InfiniBand/RoCE (e.g. 400 Gbps). 3) Fully Sharded Data Parallelism (FSDP / ZeRO-3): Shards optimizer states, gradients, and parameters across the remaining ranks (DP = 1024 / (TP * PP) = 32 or 64). Parameters are all-gathered on-the-fly during computation and immediately discarded, reducing memory usage to 1/DP with only a 1.5x communication overhead. Combining TP (intra-node) + PP (inter-node) + FSDP (cluster-wide) maximizes compute efficiency (MFU) while eliminating out-of-memory bottlenecks."
+  },
+  {
+    "id": "sys-mlops-03",
+    "topic": "System Design & MLOps",
+    "subtopic": "Model Serving Architecture Patterns",
+    "difficulty": "Mid",
+    "tags": [
+      "model-serving",
+      "batch-inference",
+      "real-time-api",
+      "async-workers",
+      "latency-slo"
+    ],
+    "question": "How do you evaluate whether a production machine learning service should use Synchronous Real-Time Inference (REST/gRPC), Asynchronous Queue-Based Inference (Celery/Kafka), or Offline Batch Inference (Spark/Airflow)? Walk through latency, cost, hardware utilization, and failure handling trade-offs.",
+    "rubric": {
+      "key_concepts": [
+        "Synchronous Real-Time (REST/gRPC): Needed when the end-user is actively blocked waiting for prediction (e.g., search autocomplete, fraud blocking on checkout, conversational bot). Strict latency SLOs (<100ms). Lowest GPU/CPU efficiency due to variable traffic and batch size = 1",
+        "Asynchronous Queue-Based (Celery, SQS, Kafka): Needed when task takes 1s to several minutes (e.g. document parsing, video transcription, heavy LLM generation). The client receives a 202 Accepted with a task ID and polls or uses WebSockets/webhooks for completion",
+        "Decoupled buffering: Queues absorb traffic bursts without crashing the inference worker; workers pull tasks at maximum sustained capacity (steady high GPU utilization)",
+        "Offline Batch Inference: Needed when predictions can be precomputed on a schedule (e.g., daily churn prediction, weekly email recommendations, offline vector embedding backfills). Massively parallelized using Spark/Ray with maximum batch sizes, resulting in the lowest cost per inference",
+        "Failure handling: Batch jobs fail-safe via idempotent retries; Async queues use Dead-Letter Queues (DLQ) with exponential backoff; Real-time requires fast fallbacks (heuristics, cached defaults)"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Dynamic Batching (Triton / TorchServe) bridging synchronous requests into micro-batches to improve GPU saturation without exceeding latency limits"
+      ],
+      "minimum_passing_score": 7
+    },
+    "reference_doc_ids": [
+      "ref_ml_system_design_recommendations"
+    ],
+    "ideal_answer": "1) Real-Time Synchronous (REST/gRPC): Mandatory when the user's workflow is blocked waiting for an immediate decision (e.g. credit card fraud checkout, search ranking). Trade-off: High idle infrastructure cost and low GPU compute efficiency because servers must be provisioned for peak traffic bursts. 2) Asynchronous Queue-Based (Kafka/Celery): Ideal for multi-second or multi-minute workloads (e.g., PDF data extraction, deep audio generation). The API immediately returns HTTP 202 Accepted with a polling job ID or webhook. Queues protect models from spikes and enable steady worker throughput and automated retry with Dead-Letter Queues (DLQ). 3) Offline Batch (Spark/Airflow/Ray): Best when predictions don't require immediate user actions (daily customer churn scores, catalog embedding generations). Offers the highest GPU/CPU utilization and lowest cost per inference by maximizing tensor batch sizes."
+  },
+  {
+    "id": "sys-mlops-04",
+    "topic": "System Design & MLOps",
+    "subtopic": "Model Monitoring & Drift Detection",
+    "difficulty": "Mid",
+    "tags": [
+      "mlops",
+      "data-drift",
+      "concept-drift",
+      "covariate-shift",
+      "psi",
+      "ks-test"
+    ],
+    "question": "What is the crucial operational difference between Data Drift (Covariate Shift) and Concept Drift in production ML systems? What statistical metrics (e.g., PSI, KS-test) detect them, and what automated remediation strategies should an MLOps platform trigger?",
+    "rubric": {
+      "key_concepts": [
+        "Data Drift (Covariate Shift): The distribution of input features P(X) changes over time, while the conditional relationship P(Y|X) remains constant (e.g., a real estate app expands to a city with much higher median incomes, but price-per-square-foot relation holds)",
+        "Concept Drift: The underlying relationship between features and target P(Y|X) changes, regardless of whether P(X) shifted (e.g., consumer spending habits fundamentally change during macroeconomic inflation or a pandemic)",
+        "Label Delay Problem: Concept drift is hardest to detect because ground truth labels (Y) often arrive weeks or months later (e.g., loan default takes 12 months to realize); Data drift can be detected immediately in real-time on input features alone",
+        "Statistical tests: Population Stability Index (PSI) (PSI < 0.1 stable, > 0.25 significant shift), Kolmogorov-Smirnov (KS) test for continuous features, Chi-square for categorical features, and Wasserstein distance",
+        "Automated Remediation: Alerting on-call, triggering automated retraining pipelines on recent sliding-window data, falling back to conservative heuristics or rule-based models, and shadow-deploying updated candidates for comparison"
+      ],
+      "trade_offs_and_edge_cases": [
+        "False positive drift alarms from weekly seasonality or marketing promotions",
+        "Data quality bugs (upstream schema change, sensor outage) misdiagnosed as statistical drift"
+      ],
+      "minimum_passing_score": 7
+    },
+    "reference_doc_ids": [
+      "ref_ml_system_design_recommendations"
+    ],
+    "ideal_answer": "1) Definitions: Data Drift (Covariate Shift) occurs when input distributions P(X) shift over time while the ground truth mapping P(Y|X) remains intact (e.g. mobile app users become younger on average). Concept Drift occurs when the relationship between inputs and targets P(Y|X) fundamentally alters (e.g. shopping behaviors drastically change due to macroeconomic policy). 2) Detection Metrics: Because actual labels (Y) often have long delays (e.g., loan defaults take months to observe), teams monitor Data Drift in real time. We use Population Stability Index (PSI) and Kolmogorov-Smirnov (KS) tests comparing production feature distributions against training baselines (PSI > 0.25 indicates urgent drift). For concept drift, we track rolling performance metrics (F1, MAE) whenever delayed labels arrive. 3) Automated Remediation: When critical drift is detected, the platform triggers automated alerts, launches a retraining pipeline using a time-weighted sliding window of fresh data, and runs shadow validation against production traffic before promoting the new model artifact."
+  },
+  {
+    "id": "sys-mlops-05",
+    "topic": "System Design & MLOps",
+    "subtopic": "Forward Deployed Engineering (FDE) Scoping",
+    "difficulty": "Mid",
+    "tags": [
+      "fde",
+      "applied-ai",
+      "problem-scoping",
+      "heuristics",
+      "slas",
+      "metrics"
+    ],
+    "question": "As a Forward Deployed Engineer (FDE) or Applied AI engineer, how do you scope an ambiguous customer problem (e.g. 'Automate customer support ticket triage with AI')? How do you establish baseline heuristics, success metrics, and engineering SLAs before writing production code?",
+    "rubric": {
+      "key_concepts": [
+        "Problem Disambiguation: Deconstructing broad customer desires into concrete workflows (ticket classification, routing, automated reply drafting, knowledge base search)",
+        "Baseline Heuristics: Establishing non-AI baselines first (keyword matching, regular expressions, heuristic rules, standard search) to evaluate baseline accuracy and identify what incremental value AI provides",
+        "Dual Metric Tracking: Measuring Business KPIs (ticket resolution time, manual review reduction percentage, escalation rate) alongside Technical Metrics (classification F1-score, hallucination rate, retrieval accuracy)",
+        "Engineering SLAs: Defining hard boundaries for P95/P99 latency budget (<1.5s for real-time assistants, batch SLAs for overnight ingestion), throughput (QPS), availability (99.9%), and maximum cost per ticket processed",
+        "Data Quality & Accessibility: Auditing historical customer ticket data for class imbalances, missing resolutions, and customer privacy (PII) constraints"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Managing stakeholder expectations regarding non-deterministic AI accuracy vs deterministic software",
+        "Establishing human fallback mechanisms when model confidence is low"
+      ],
+      "minimum_passing_score": 7
+    },
+    "reference_doc_ids": [
+      "ref_ml_system_design"
+    ],
+    "ideal_answer": "1) Scoping: Break the ambiguous goal into modular phases: Phase 1: Categorization & Priority Routing; Phase 2: Knowledge Base retrieval; Phase 3: Draft suggestions for human review; Phase 4: Full automated replies for high-confidence tickets. 2) Establish Baselines: Before building LLM pipelines, benchmark simple keyword/regex rules and existing team manual velocity. If regex handles 40% of billing queries with 100% precision, keep it and apply AI only to the remaining 60% ambiguous long-tail. 3) Metrics & SLAs: Align technical metrics (precision/recall on categories, groundedness on drafts) with customer ROI (deflection rate, average handle time reduction). Define engineering SLAs: P95 latency < 1.5s, cost < $0.005 per ticket, and 99.9% uptime with automated fallback to human queues when confidence is below 85%."
+  },
+  {
+    "id": "sys-mlops-06",
+    "topic": "System Design & MLOps",
+    "subtopic": "Rapid Prototyping vs Production Hardening",
+    "difficulty": "Senior",
+    "tags": [
+      "fde",
+      "production-hardening",
+      "legacy-integration",
+      "observability",
+      "opentelemetry"
+    ],
+    "question": "Contrast rapid prototyping with production hardening for enterprise Applied AI systems. What architectural and operational changes are mandatory when moving a proof-of-concept (POC) built in LangChain/Streamlit into an enterprise-grade production service integrated with legacy systems?",
+    "rubric": {
+      "key_concepts": [
+        "Architecture Evolution: Moving from monolithic script/Streamlit notebooks to decoupled microservices (API ingress, async worker queues, dedicated model serving engines, and clean UI)",
+        "Schema Rigor: Replacing loose string prompts and regex parsers with strict Pydantic models, JSON schema validation, and constrained decoding to guarantee deterministic downstream API contracts",
+        "Observability & Tracing: Integrating distributed tracing (OpenTelemetry, Arize/LangSmith) to trace multi-step reasoning latency, token expenditures, input/output prompts, and error rates across all microservices",
+        "Legacy API Integration: Implementing connection pooling, rate limiters, circuit breakers, and adapter facades around fragile enterprise legacy endpoints (SOAP, older SQL databases)",
+        "Security, Auth & Compliance: Enforcing enterprise RBAC/ABAC access control on retrieved RAG documents, tenant isolation, PII sanitization/anonymization, and audit logging",
+        "Evaluation & Regression: Creating golden test evaluation suites with automated LLM-as-a-judge CI/CD regression tests before deploying model or prompt updates"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Handling customer data residency and private cloud (VPC) deployment constraints",
+        "Cold starts and autoscaling latency during sudden enterprise traffic surges"
+      ],
+      "minimum_passing_score": 8
+    },
+    "reference_doc_ids": [
+      "ref_ml_system_design"
+    ],
+    "ideal_answer": "1) Architecture & Interface: A POC uses rapid-iteration scripts (Streamlit, simple LangChain chains) connected directly to cloud LLMs. Production hardening decouples this into an async API gateway (FastAPI/Go), Celery/Kafka task queues, and persistent storage. 2) Reliability & Schemas: Free-form text parsing is replaced with Pydantic validation and native structured outputs. Legacy enterprise backends (SAP, Oracle) are wrapped with resilience facades (circuit breakers, exponential retries, connection pools). 3) Security & Tenant Isolation: In production, document retrieval must enforce row-level security and ACLs matching the caller's enterprise identity (SSO/OAuth2). PII is scrubbed before reaching external LLMs. 4) Observability & Governance: Add OpenTelemetry distributed tracing to monitor latency per span, token costs per department, and regression test suites in CI/CD to prevent prompt regressions."
+  },
+  {
+    "id": "sys-mlops-07",
+    "topic": "System Design & MLOps",
+    "subtopic": "Latency, Cost & Quality Trade-Offs",
+    "difficulty": "Basic",
+    "tags": [
+      "latency",
+      "cost-optimization",
+      "model-routing",
+      "caching",
+      "stakeholder-communication"
+    ],
+    "question": "How do you evaluate and communicate latency, cost, and quality trade-offs to non-technical business stakeholders when designing an applied GenAI system? Explain model routing (small vs large models), prompt caching, and cost forecasting.",
+    "rubric": {
+      "key_concepts": [
+        "Model Tiering & Routing: Explaining that not every query needs an expensive frontier model. Simple greetings, extraction, and routine queries route to fast, cost-effective models (e.g. Gemini 1.5 Flash / Flash-Lite), while complex multi-step reasoning escalates to frontier models (Gemini 1.5 Pro). This slashes blended costs by 70-85% while meeting latency targets",
+        "Prompt & Response Caching: Caching static system prompts, large document contexts, and identical user questions in memory/Redis to eliminate redundant LLM inference calls and slash repeat latency from 1.5s to <10ms",
+        "Cost Modeling & Forecasting: Transparently modeling token costs: `Monthly Cost = Total Queries * [(Avg Input Tokens * Input Rate) + (Avg Output Tokens * Output Rate)]`. Providing conservative peak-volume estimates to avoid budget surprises",
+        "Stakeholder Communication: Translating technical trade-offs into business impact: explaining why sub-second response times improve user retention, and why human-in-the-loop review mitigates early compliance risk"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Small models hallucinating on edge cases requiring threshold-based fallback cascades",
+        "Cache invalidation when underlying knowledge base or dynamic context changes"
+      ],
+      "minimum_passing_score": 7
+    },
+    "reference_doc_ids": [
+      "ref_ml_system_design"
+    ],
+    "ideal_answer": "1) Model Routing: Instead of sending 100% of traffic to the most expensive frontier model, implement a lightweight router: 80% of simple classification and lookup queries route to ultra-fast, cheap models (like Gemini Flash-Lite), and only 20% of complex ambiguous reasoning queries hit frontier models. This cuts blended operational costs by up to 80% with near-zero quality degradation. 2) Caching: Implement semantic and exact prompt caching: frequent queries return cached responses in <10ms for $0.00 token cost. 3) Stakeholder Communication: Present costs in transparent unit economics: '$0.003 per conversation' rather than abstract token rates. Frame latency as user experience: 'Flash-Lite gives users responses in 350ms, whereas massive reasoning models take 4 seconds'."
+  }
+]

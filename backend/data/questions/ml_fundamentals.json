@@ -1,0 +1,223 @@
+[
+  {
+    "id": "ml-fund-01",
+    "topic": "ML Fundamentals",
+    "subtopic": "Loss Functions & Optimization",
+    "difficulty": "Mid",
+    "tags": [
+      "optimizers",
+      "adam",
+      "adamw",
+      "weight-decay",
+      "l2-regularization"
+    ],
+    "question": "Explain the critical difference between L2 regularization (weight decay) in standard Adam versus AdamW. Why did standard Adam with L2 regularization fail to properly regularize weights?",
+    "rubric": {
+      "key_concepts": [
+        "In standard SGD, L2 regularization is mathematically equivalent to weight decay: grad + lambda * w",
+        "In Adam, gradient moments (m_t and v_t) are computed using the objective gradient; adding L2 penalty directly to the loss causes weight decay to be scaled by the inverse second moment (1 / sqrt(v_t))",
+        "Weights with historically large or frequent gradients get penalized less, while weights with sparse or small gradients get penalized more, which is counterproductive",
+        "Loshchilov & Hutter decoupled weight decay in AdamW by applying weight decay directly to the weights after the gradient step (w = w - eta * lambda * w), restoring proper regularization independent of adaptive step sizes"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Hyperparameter tuning: optimal weight decay in Adam vs AdamW requires significantly different scales (AdamW often requires higher weight decay like 0.01 to 0.1)",
+        "Affects generalization on transformers and deep convnets where Adam failed without AdamW"
+      ],
+      "minimum_passing_score": 7
+    },
+    "reference_doc_ids": [
+      "ref_ml_optimization_fundamentals"
+    ],
+    "ideal_answer": "In standard SGD, adding an L2 penalty to the loss function (lambda/2 * ||w||^2) is mathematically identical to weight decay (subtracting a fraction of the weight at each step). However, in Adam, gradients are divided by the square root of the running second moment (v_t). When L2 regularization is added directly to the loss, its gradient (lambda * w) passes into m_t and v_t and gets scaled by 1 / (sqrt(v_t) + eps). Consequently, weights with frequent or large gradients experience a diminished regularization penalty, while infrequent/sparse weights are over-regularized. AdamW solves this by decoupling weight decay from the gradient update: it updates m_t and v_t purely from the training loss gradient, and applies weight decay directly to the parameters: w_t = w_{t-1} - eta_t * (m_t / (sqrt(v_t) + eps) + lambda * w_{t-1}). This allows AdamW to generalize substantially better."
+  },
+  {
+    "id": "ml-fund-02",
+    "topic": "ML Fundamentals",
+    "subtopic": "Evaluation & Validation",
+    "difficulty": "Mid",
+    "tags": [
+      "metrics",
+      "classification",
+      "imbalanced-data",
+      "pr-auc",
+      "roc-auc"
+    ],
+    "question": "When evaluating a binary classifier under extreme class imbalance (e.g., 0.1% positive fraud rate), why is ROC-AUC often misleading, and why is the Precision-Recall (PR) AUC preferable?",
+    "rubric": {
+      "key_concepts": [
+        "ROC curves plot True Positive Rate (Recall) vs False Positive Rate (FPR)",
+        "FPR = FP / (FP + TN); when True Negatives are overwhelmingly huge (e.g. 99.9% of data), large increases in False Positives result in negligible changes to FPR",
+        "A model can predict thousands of false alarms, yet the ROC-AUC will appear deceivingly high (e.g. 0.98)",
+        "PR curves plot Precision = TP / (TP + FP) vs Recall = TP / (TP + FN); Precision directly captures False Positives relative to True Positives, without being masked by massive True Negatives",
+        "Baseline for ROC-AUC is always 0.5 (random guess), while baseline for PR-AUC equals the positive class prevalence (0.001 in this case)"
+      ],
+      "trade_offs_and_edge_cases": [
+        "PR curves are sensitive to class skew, making cross-dataset comparisons harder if baseline prevalence differs",
+        "Threshold selection depends on business cost matrix (cost of FP vs cost of FN)"
+      ],
+      "minimum_passing_score": 7
+    },
+    "reference_doc_ids": [
+      "ref_ml_metrics_and_evaluation"
+    ],
+    "ideal_answer": "ROC-AUC plots TPR against FPR. Since FPR is FP / (FP + TN), an enormous negative class (TN >> TP) dilutes the denominator. If a model generates 10,000 false positives out of 1,000,000 negative samples, FPR only increases by 0.01, allowing the ROC curve to stay close to (0, 1) and yielding an inflated AUC of >0.95. In contrast, Precision-Recall curves replace FPR with Precision = TP / (TP + FP). Here, 10,000 false positives drastically depress Precision from 0.90 to near zero. Therefore, PR-AUC accurately reflects the trade-off of false alarms in fraud detection, search ranking, and medical screening where negative examples dominate."
+  },
+  {
+    "id": "ml-fund-03",
+    "topic": "ML Fundamentals",
+    "subtopic": "Statistical Learning",
+    "difficulty": "Senior",
+    "tags": [
+      "bias-variance",
+      "double-descent",
+      "overparameterization",
+      "generalization"
+    ],
+    "question": "What is the 'Deep Double Descent' phenomenon, and how does it challenge classical statistical learning theory regarding model complexity and overfitting?",
+    "rubric": {
+      "key_concepts": [
+        "Classical bias-variance tradeoff asserts a U-shaped test error curve: as model capacity increases, bias drops, but variance eventually explodes, leading to overfitting beyond an optimal complexity point",
+        "Double descent shows that as model capacity, training epochs, or dataset size expands beyond the 'interpolation threshold' (where training error reaches zero), the test error peaks and then decreases again",
+        "Peak error occurs right at the interpolation boundary where the model just barely fits all noise and data, resulting in high parameter variance",
+        "In the overparameterized regime (parameters >> samples), inductive biases of optimizers (like SGD finding minimum-norm interpolants) yield smooth solutions that generalize well"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Sample-wise double descent vs epoch-wise double descent vs model-wise double descent",
+        "Regularization (e.g. weight decay, early stopping) can smooth out or eliminate the interpolation peak"
+      ],
+      "minimum_passing_score": 7
+    },
+    "reference_doc_ids": [
+      "ref_statistical_learning_generalization"
+    ],
+    "ideal_answer": "Classical statistical learning theory dictates a U-curve for generalization error: underparameterized models underfit (high bias), while increasing capacity causes test error to rise due to variance. Deep Double Descent reveals that past the 'interpolation threshold'—the point where model parameters equal sample constraints and training loss hits zero—test error spikes dramatically due to variance, but then systematically drops again as overparameterization increases further. In this highly overparameterized regime, there are infinitely many interpolating solutions, and implicit regularization from gradient-based optimization selects the minimum-norm or simplest interpolant, leading to surprisingly strong test generalization."
+  },
+  {
+    "id": "ml-fund-04",
+    "topic": "ML Fundamentals",
+    "subtopic": "Model Validation & Overfitting",
+    "difficulty": "Mid",
+    "tags": [
+      "overfitting",
+      "underfitting",
+      "cross-validation",
+      "data-leakage",
+      "train-test-split"
+    ],
+    "question": "How do you detect overfitting versus underfitting in a machine learning model, and how do you design a validation split to prevent data leakage in time-series or user-grouped datasets?",
+    "rubric": {
+      "key_concepts": [
+        "Diagnosing Overfitting: Training loss continues to drop while validation loss plateaus or increases (high variance)",
+        "Diagnosing Underfitting: Both training and validation errors remain unacceptably high and converge early (high bias)",
+        "Data Leakage definition: Information from the test/validation set inadvertently contaminating the training pipeline (e.g., fitting scalers on the entire dataset before splitting)",
+        "Time-Series Validation: Must use temporal splitting (e.g. TimeSeriesSplit / rolling window) instead of random K-Fold to prevent future events from predicting past events",
+        "Grouped Data (e.g., patient or user data): Must use GroupKFold to ensure all records from a single user or patient belong exclusively to either train or validation"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Pre-processing leakage (scaling, target encoding, or imputing before train/test split)",
+        "Non-stationary temporal distributions causing validation drift over time"
+      ],
+      "minimum_passing_score": 7
+    },
+    "reference_doc_ids": [
+      "ref_ml_metrics_and_evaluation"
+    ],
+    "ideal_answer": "1) Diagnosis: Compare training and validation curves. If training loss is near zero but validation error diverges upward, the model is overfitting (memorizing noise). If both training and validation losses remain high, the model is underfitting (insufficient capacity or poor features). 2) Preventing Leakage: All feature transformations (imputation, scaling, target encoding) must be fitted strictly on the training partition and transformed on validation. 3) Split Strategy: For time-series, use forward-chaining temporal splits (train on months 1-6, validate on month 7) because standard random shuffle creates look-ahead leakage. For grouped data (e.g., multiple transactions per user), use GroupKFold so a user's records never appear in both training and test sets simultaneously."
+  },
+  {
+    "id": "ml-fund-05",
+    "topic": "ML Fundamentals",
+    "subtopic": "Feature Engineering & Preprocessing",
+    "difficulty": "Mid",
+    "tags": [
+      "feature-scaling",
+      "standardization",
+      "normalization",
+      "tree-models",
+      "gradient-descent"
+    ],
+    "question": "Why do gradient-descent and distance-based algorithms (like Logistic Regression, Neural Networks, and k-NN) require feature scaling, while tree-based models (Random Forests, XGBoost) are invariant to scaling?",
+    "rubric": {
+      "key_concepts": [
+        "Gradient Descent: Features with large numerical ranges create elongated, elliptical loss surfaces with disparate gradient magnitudes, causing zigzagging and requiring very small learning rates; scaling makes contours spherical, speeding convergence",
+        "Distance-based algorithms (k-NN, k-Means, SVM with RBF kernel): Compute Euclidean or dot-product distances; unscaled large-magnitude features completely dominate the distance metric",
+        "Tree-based models (Decision Trees, Random Forests, XGBoost): Split on single feature thresholds (e.g., x_i > theta) using rank order and information gain / Gini impurity",
+        "Monotonic invariance: Any monotonic transformation (such as linear scaling) does not change the ordering of values, so optimal split locations and decision boundaries remain identical",
+        "StandardScaler (zero mean, unit variance) vs MinMaxScaler (scales to [0, 1]): StandardScaler is preferred when data has outliers or normal distribution; MinMaxScaler is preferred when bounded inputs are required (e.g., image pixels or neural network inputs)"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Handling outliers: MinMaxScaler is highly vulnerable to extreme outliers compressing the main distribution; RobustScaler (median and IQR) is safer for heavy-tailed features"
+      ],
+      "minimum_passing_score": 7
+    },
+    "reference_doc_ids": [
+      "ref_ml_optimization_fundamentals"
+    ],
+    "ideal_answer": "1) Gradient Descent: When features differ in scale (e.g., age [0-100] vs income [0-1,000,000]), the loss surface becomes steep along one axis and flat along another. Gradient descent oscillates inefficiently unless features are standardized to create symmetric, spherical contours. 2) Distance Algorithms: In k-NN or SVMs, distance equations (sqrt(sum (x1 - x2)^2)) allow the feature with larger variance to dominate distance computations, rendering smaller-scale features irrelevant. 3) Tree Invariance: Decision trees evaluate one feature at a time, searching for split thresholds that maximize information gain based purely on the relative ordering of values. Because feature scaling is a monotonic transformation, it preserves value order, meaning the tree produces the exact same splits regardless of whether values are scaled."
+  },
+  {
+    "id": "ml-fund-06",
+    "topic": "ML Fundamentals",
+    "subtopic": "Bias-Variance Tradeoff",
+    "difficulty": "Basic",
+    "tags": [
+      "bias-variance",
+      "underfitting",
+      "overfitting",
+      "regularization",
+      "generalization"
+    ],
+    "question": "Explain the Bias-Variance Tradeoff in machine learning. What causes high bias (underfitting) versus high variance (overfitting), and what concrete techniques mitigate each?",
+    "rubric": {
+      "key_concepts": [
+        "Decomposition of Expected Prediction Error: Error = Bias^2 + Variance + Irreducible Noise",
+        "Bias (Underfitting): Assumptions made by the model to make the target function easier to learn. High bias occurs when the model is too simple (e.g., linear model on nonlinear data), leading to high training error and high test error",
+        "Variance (Overfitting): Sensitivity of the model to small fluctuations in the training dataset. High variance occurs when the model captures random noise rather than true underlying patterns (e.g., deep unregularized decision tree), leading to near-zero training error but high test error",
+        "Mitigating High Bias: Increase model complexity (more parameters, deeper networks), engineer new features, reduce regularization penalties",
+        "Mitigating High Variance: Collect more training data, add regularization (L1/L2 penalties, dropout), reduce model capacity, use ensemble methods (Bagging/Random Forests), apply early stopping"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Irreducible error cannot be reduced by any modeling technique",
+        "Double descent phenomenon in modern deep overparameterized models"
+      ],
+      "minimum_passing_score": 7
+    },
+    "reference_doc_ids": [
+      "ref_ml_fundamentals"
+    ],
+    "ideal_answer": "1) Definitions: Total generalization error decomposes into `Bias^2 + Variance + Irreducible Noise`. Bias measures how far model predictions are from true values due to oversimplified assumptions (underfitting). Variance measures how much predictions fluctuate across different training sets due to over-sensitivity to noise (overfitting). 2) Symptoms: High bias shows poor performance on both training and test sets. High variance shows near-perfect training accuracy but a large generalization gap with poor test accuracy. 3) Mitigations: For high bias: increase model capacity (deeper network, non-linear kernels), add polynomial/domain features, or decrease regularization. For high variance: gather more training data, apply L1/L2 regularization, use dropout, early stop training, or use bagging/ensemble techniques (Random Forests)."
+  },
+  {
+    "id": "ml-fund-07",
+    "topic": "ML Fundamentals",
+    "subtopic": "Evaluation Metrics: Precision vs Recall",
+    "difficulty": "Basic",
+    "tags": [
+      "precision",
+      "recall",
+      "f1-score",
+      "metrics",
+      "classification",
+      "confusion-matrix"
+    ],
+    "question": "Explain the difference between Precision and Recall. In what real-world scenarios (e.g., medical diagnosis vs. spam filtering) would you prioritize Recall over Precision, or vice versa? How does the F1-Score balance them?",
+    "rubric": {
+      "key_concepts": [
+        "Precision = True Positives / (True Positives + False Positives): Of all samples predicted as positive, how many were truly positive? Focuses on minimizing False Positives",
+        "Recall (Sensitivity) = True Positives / (True Positives + False Negatives): Of all actual positive samples in reality, how many did the model detect? Focuses on minimizing False Negatives",
+        "Prioritizing Recall: Medical cancer screening, fraud detection, safety-critical alerts. A False Negative (missing a sick patient) has catastrophic consequences, whereas a False Positive (extra biopsy) is manageable",
+        "Prioritizing Precision: Spam email filtering, YouTube video recommendation notifications, automated account banning. A False Positive (flagging an important business email as spam) destroys user trust",
+        "F1-Score: Harmonic mean of Precision and Recall: `2 * (Precision * Recall) / (Precision + Recall)`. Unlike arithmetic mean, harmonic mean severely penalizes extreme imbalances (e.g. 100% recall with 5% precision yields low F1)"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Precision-Recall Tradeoff: Lowering decision threshold increases Recall but lowers Precision; raising threshold increases Precision but lowers Recall",
+        "PR-AUC vs ROC-AUC on heavily imbalanced datasets"
+      ],
+      "minimum_passing_score": 7
+    },
+    "reference_doc_ids": [
+      "ref_ml_fundamentals"
+    ],
+    "ideal_answer": "1) Mathematical Definitions: Precision is `TP / (TP + FP)` — the proportion of positive identifications that were correct. Recall is `TP / (TP + FN)` — the proportion of actual positives that were correctly identified. 2) Real-World Priorities: Prioritize Recall when missing a positive is catastrophic (e.g., detecting malignant tumors or credit card fraud) — you'd rather review a few false alarms than miss a true illness. Prioritize Precision when false alarms cause serious harm or disruption (e.g., automated spam filtering or customer account bans) — you must be certain a flagged email is truly spam so real client emails are never lost. 3) F1-Score: The harmonic mean of precision and recall. It penalizes severe imbalances: if recall is 100% but precision is 10%, arithmetic mean is 55% but F1 is only 18.2%, providing an honest metric for imbalanced evaluation."
+  }
+]

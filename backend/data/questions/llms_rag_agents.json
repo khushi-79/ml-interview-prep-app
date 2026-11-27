@@ -1,0 +1,295 @@
+[
+  {
+    "id": "llm-rag-01",
+    "topic": "LLMs / RAG / Agents",
+    "subtopic": "Inference Optimization & KV Cache",
+    "difficulty": "Senior",
+    "tags": [
+      "kv-cache",
+      "inference",
+      "autoregressive",
+      "paged-attention",
+      "gqa",
+      "mqa"
+    ],
+    "question": "Explain the architectural mechanics of the KV (Key-Value) cache in autoregressive LLM decoding. Why do we cache K and V but not Q? How do Grouped-Query Attention (GQA) and PagedAttention alleviate memory pressure?",
+    "rubric": {
+      "key_concepts": [
+        "In autoregressive generation, generating token t requires computing attention between the new token's query Q_t and keys/values from all previous tokens (0 to t)",
+        "Keys and Values for prior tokens do not change between generation steps, so caching them avoids O(N^2) redundant projections and recomputations",
+        "Query is NOT cached because only the current token's Query (Q_t) is needed to compute attention over past K and V; past Queries are never referenced again",
+        "Memory footprint: 2 * 2 * n_layers * n_heads * d_head * seq_len * batch_size * bytes_per_element. This memory consumption easily exceeds model weights at scale",
+        "MQA (Multi-Query Attention) shares a single K,V head across all Q heads. GQA (Grouped-Query Attention) divides Q heads into G groups sharing a K,V head per group (e.g. 8 Q heads per KV head), reducing KV cache memory by factor of G with negligible accuracy loss",
+        "PagedAttention (vLLM) resolves virtual memory fragmentation by allocating KV cache in non-contiguous physical memory blocks (like OS virtual memory paging), reducing wasted memory from over-allocation and enabling dynamic prompt sharing"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Transition from compute-bound prefill phase (processing prompt in parallel) to memory-bandwidth-bound decode phase (loading weights and KV cache per generated token)",
+        "Quantization of KV cache (FP8 or INT4) to further compress memory bandwidth"
+      ],
+      "minimum_passing_score": 8
+    },
+    "reference_doc_ids": [
+      "ref_llm_inference_and_kv_cache"
+    ],
+    "ideal_answer": "During autoregressive decoding, token t requires computing attention scores against all historical tokens. Because past Keys (K) and Values (V) are static, caching them eliminates recomputing K and V projections for past tokens. We don't cache Queries because attention at step t only requires the current token's Query vector Q_t against all past K's; historical queries play no role in future attention matrices. The KV cache size scales with 2 * layers * heads * dim * seq_len * batch_size, becoming a major memory bottleneck. Grouped-Query Attention (GQA) mitigates this by having multiple query heads share a single key-value head (e.g. 8:1 ratio), shrinking KV cache size and memory-bandwidth demand by 8x. PagedAttention solves the internal and external fragmentation problem of contiguous memory allocation by storing KV tokens in fixed-size non-contiguous memory pages with a page table, achieving near-zero memory waste and unlocking high-concurrency batching."
+  },
+  {
+    "id": "llm-rag-02",
+    "topic": "LLMs / RAG / Agents",
+    "subtopic": "RAG Architectures & Retrieval",
+    "difficulty": "Senior",
+    "tags": [
+      "rag",
+      "hybrid-search",
+      "dense-retrieval",
+      "sparse-retrieval",
+      "reranking",
+      "chunking"
+    ],
+    "question": "Design an end-to-end production RAG retrieval pipeline that mitigates common failures such as out-of-vocabulary domain terms, loss-in-the-middle context degradation, and hallucinated grounding. What specific stages and techniques would you include?",
+    "rubric": {
+      "key_concepts": [
+        "Chunking strategy: Context-aware chunking (hierarchical/parent-document retriever or semantic chunking with metadata headers) instead of naive fixed-character splits",
+        "Hybrid Search: Combining dense semantic vectors (e.g., bi-encoder embeddings) with sparse lexical retrieval (BM25 or SPLADE) via Reciprocal Rank Fusion (RRF) to catch exact acronyms, IDs, and conceptual nuances",
+        "Cross-Encoder Re-ranking: Applying a high-accuracy cross-encoder reranker (e.g., Cohere Rerank or BGE-Reranker) on top-50 candidates down to top-5 to evaluate query-document cross-attention",
+        "Context placement & compaction: Placing highest relevance chunks at the beginning and end of the prompt window to avoid the 'Lost in the Middle' phenomenon",
+        "Strict Grounding & Citation: Prompt instructions enforcing explicit citation anchors (e.g., [Source X, section Y]) and instructing the LLM to output 'Information not present in provided context' if unanswerable"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Latency vs Accuracy tradeoff of cross-encoder reranking (adds 20-60ms)",
+        "Self-RAG or Corrective RAG (CRAG) with retrieval evaluation triggers"
+      ],
+      "minimum_passing_score": 8
+    },
+    "reference_doc_ids": [
+      "ref_rag_and_retrieval_architectures"
+    ],
+    "ideal_answer": "A production RAG pipeline consists of: 1) Hierarchical Chunking: splitting documents into small child chunks (for accurate embedding retrieval) linked to parent sections (for contextual synthesis). 2) Hybrid Retrieval: querying both a vector database (dense semantic embeddings) and an inverted BM25 index (sparse lexical search for exact SKUs, codes, or medical terms) combined via Reciprocal Rank Fusion (RRF). 3) Cross-Encoder Reranking: taking top-50 retrieved candidates and scoring them with a cross-encoder model to capture rich query-document token interactions, trimming to top-5. 4) Prompt Assembly & 'Lost-in-the-Middle' Mitigation: interleaving the most relevant chunks at the very start and end of the system context. 5) Guardrails & Citation Attribution: utilizing JSON structured outputs requiring source segment quotes before drafting explanations, returning an explicit refusal when context similarity falls below an empirical threshold."
+  },
+  {
+    "id": "llm-rag-03",
+    "topic": "LLMs / RAG / Agents",
+    "subtopic": "RAG vs Fine-Tuning Decision Framework",
+    "difficulty": "Mid",
+    "tags": [
+      "rag",
+      "fine-tuning",
+      "embeddings",
+      "vector-database",
+      "decision-framework"
+    ],
+    "question": "When building an enterprise AI assistant with proprietary company knowledge, how do you evaluate whether to use Retrieval-Augmented Generation (RAG) versus Supervised Fine-Tuning (SFT)? What are the distinct strengths, limitations, and costs of each?",
+    "rubric": {
+      "key_concepts": [
+        "Core Distinction: RAG is an external memory mechanism providing dynamic, factual context at inference time; Fine-Tuning adapts model style, tone, format, domain syntax, or specialized task behavior baked into weights",
+        "Knowledge Updates: RAG updates instantly by upserting new document vectors into a vector database without retraining; Fine-Tuning requires re-running training jobs and risks catastrophic forgetting of prior knowledge",
+        "Hallucination & Verifiability: RAG offers direct citations, source traceability, and strict grounding; Fine-Tuned models store knowledge implicitly in weights, making it impossible to guarantee citation accuracy or eliminate hallucinations",
+        "Access Control & Security: RAG can enforce granular user permission filters (e.g. RBAC: user can only retrieve documents they have permissions to read) at the vector search stage; Fine-Tuned weights cannot restrict information access per user",
+        "Complementary Hybrid: Best practice is often Fine-Tuning for output style, domain vocabulary, or structured format adherence, combined with RAG for factual document retrieval"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Inference cost: RAG increases prompt token count (higher input latency and API cost); Fine-Tuning has shorter prompt lengths but high upfront training and GPU hosting costs"
+      ],
+      "minimum_passing_score": 7
+    },
+    "reference_doc_ids": [
+      "ref_rag_and_retrieval_architectures"
+    ],
+    "ideal_answer": "1) Knowledge Freshness: RAG is mandatory when enterprise data changes frequently (policies, tickets, codebases), as updating knowledge only requires inserting text chunks into a vector database, whereas fine-tuning requires periodic retraining. 2) Source Attributability: RAG provides exact citations and verifiable audit trails. Fine-tuning embeds knowledge into model weights probabilistically, making hallucinated facts impossible to prevent reliably. 3) Access Control: RAG easily filters retrieved chunks based on user identity (RBAC); a fine-tuned model cannot selectively hide learned weights from unauthorized users. 4) When to Fine-Tune: Fine-tuning is ideal for teaching style, tone, specialized jargon, or strict JSON format adherence. The ideal enterprise architecture often fine-tunes a smaller model on formatting and retrieval tool-use, and uses RAG for dynamic factual grounding."
+  },
+  {
+    "id": "llm-rag-04",
+    "topic": "LLMs / RAG / Agents",
+    "subtopic": "Prompt Engineering & Structured Outputs",
+    "difficulty": "Mid",
+    "tags": [
+      "prompt-engineering",
+      "structured-outputs",
+      "json-schema",
+      "pydantic",
+      "function-calling"
+    ],
+    "question": "Why do naive prompt instructions like 'Return valid JSON only' frequently fail in production applications, and how do modern structured generation techniques (Grammar-constrained sampling, Pydantic validation, and Tool/Function Calling) guarantee schema compliance?",
+    "rubric": {
+      "key_concepts": [
+        "Failure modes of naive prompting: LLMs frequently prepend markdown backticks (```json), append conversational commentary ('Here is your JSON:'), omit closing braces under max token cutoffs, or produce invalid types (string instead of int)",
+        "Grammar-Constrained Sampling (CFGs / GBNF / Outlines): Enforces schema directly during token generation at the logits level by masking out any vocabulary tokens that would violate the specified JSON schema or regex grammar",
+        "Guaranteed Valid Output: Because invalid tokens have logit probability -infinity, the model is mathematically incapable of generating non-conformant JSON or unclosed brackets",
+        "Function / Tool Calling APIs: Modern model providers (Gemini, OpenAI) pass schemas as first-class parameters and tune models specifically to produce pure JSON arguments matching the defined JSON schema",
+        "Defensive Post-Processing: Pydantic parsing with automated retry loops (e.g., using Instructor or LangChain) that feed parsing error traces back to the model if validation fails"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Constrained decoding latency: Logit masking requires compiling schemas into finite state machines, which adds small upfront overhead but reduces total generation tokens and parsing retries"
+      ],
+      "minimum_passing_score": 7
+    },
+    "reference_doc_ids": [
+      "ref_llm_inference_and_kv_cache"
+    ],
+    "ideal_answer": "1) Failure of Naive Prompting: LLMs are probabilistic sequence predictors. Instructions like 'Return only JSON' fail under edge cases because models output conversational preamble, markdown code blocks (```json), unescaped quotes, or truncated brackets if context hits limits. 2) Grammar-Constrained Sampling (e.g. Outlines, Guidance, GBNF): Instead of relying on prompt compliance, grammar constraints compile the JSON schema into a state machine. During every decoding step, tokens that violate the grammar are masked from the vocabulary (logits set to -inf), mathematically guaranteeing 100% syntactically valid JSON. 3) Provider Tool Calling & Structured Outputs: APIs enforce native JSON schemas via fine-tuned model modes. 4) Production Best Practice: Use native structured outputs paired with Pydantic schema validation, with an automated 1-step retry loop that feeds back validation errors if business logic constraints (e.g., positive numerical values) are violated."
+  },
+  {
+    "id": "llm-rag-05",
+    "topic": "LLMs / RAG / Agents",
+    "subtopic": "LangChain vs LangGraph & Stateful Agents",
+    "difficulty": "Mid",
+    "tags": [
+      "langchain",
+      "langgraph",
+      "agents",
+      "state-machine",
+      "cyclic-graphs",
+      "checkpointing"
+    ],
+    "question": "Compare linear execution chains (e.g. LangChain LCEL) with stateful cyclic graphs (LangGraph). How does LangGraph manage state schemas, nodes, conditional edges, state reducers, and checkpointing for multi-turn agentic workflows?",
+    "rubric": {
+      "key_concepts": [
+        "Chains vs Graphs: Linear chains (LCEL) are Directed Acyclic Graphs (DAGs) flowing deterministically A -> B -> C without looping. LangGraph enables cyclic graphs (state machines) allowing agents to loop, self-correct, retry failed tool calls, and branch dynamically",
+        "State Schema: A centralized typed dictionary or Pydantic model (AgentState) that flows through every node, tracking messages, scratchpad, variables, and decision flags",
+        "Nodes & Edges: Nodes are executable functions taking state and returning state updates; conditional edges evaluate state (e.g., checking if last message contains tool_calls) to route to the next node or terminate at END",
+        "State Reducers: Annotations (like Annotated[list, add_messages]) specifying how node outputs update state — e.g. appending new messages to history rather than replacing the list",
+        "Checkpointing: State persistence mechanisms (MemorySaver, PostgresSaver) saving snapshots of state at every super-step, enabling session resumption, time-travel debugging, and Human-in-the-Loop workflows"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Infinite loop prevention via explicit recursion limits or cycle detection in conditional edges",
+        "State serialization constraints when persisting custom Python objects to checkpointers"
+      ],
+      "minimum_passing_score": 7
+    },
+    "reference_doc_ids": [
+      "ref_llm_inference_and_rag"
+    ],
+    "ideal_answer": "1) Chains vs Graphs: LangChain LCEL chains are linear DAGs where data flows forward strictly without loops. In real-world agent tasks (code generation, research), agents must execute a step, inspect tool output, and loop back to correct mistakes or gather missing context. LangGraph models workflows as cyclic state machines. 2) Core Architecture: A typed `AgentState` holds shared context (e.g. `messages: Annotated[list, add_messages]`). Nodes are Python functions that receive the current state and return state mutations. Conditional edges inspect state to dynamically choose the next branch (e.g., if LLM generated tool calls, route to `tools_node`, otherwise route to `END`). 3) Checkpointing & Reducers: Reducers define how state is combined (e.g. appending messages vs overwriting keys). Checkpointers (`SqliteSaver`, `PostgresSaver`) serialize state after every node execution under a `thread_id`, enabling multi-turn memory, human-in-the-loop approvals, and replay debugging."
+  },
+  {
+    "id": "llm-rag-06",
+    "topic": "LLMs / RAG / Agents",
+    "subtopic": "Agentic HITL & Checkpointing",
+    "difficulty": "Senior",
+    "tags": [
+      "langgraph",
+      "human-in-the-loop",
+      "hitl",
+      "checkpointing",
+      "interrupts",
+      "guardrails"
+    ],
+    "question": "How do you implement Human-in-the-Loop (HITL) approval gates and interruptible workflows in stateful agentic graphs before critical side-effect actions (e.g., executing a database write or sending a wire transfer)? How does checkpointing enable state rollback and session resumption?",
+    "rubric": {
+      "key_concepts": [
+        "Interruptible execution: Configuring graph compilation with interrupt_before=['action_node'] or dynamically raising interrupt() inside a node when high-risk actions are detected",
+        "State freezing: When an interrupt triggers, execution yields control back to the caller while the checkpointer saves the exact graph state, call stack, and pending tool call arguments under a persistent thread_id",
+        "Human review payload: The backend surfaces pending tool parameters to a human reviewer (via UI, Slack, or email approval card) for validation, rejection, or parameter modification",
+        "Resumption via Command: When approved, the operator invokes the graph with Command(resume=approval_data) or updates graph state via update_state(config, {'tool_args': modified_args}), and execution seamlessly continues from the paused node without re-running prior LLM reasoning steps",
+        "Time travel & Rollback: Checkpointed history allows rolling back state to any historical superstep, editing the message history or model response, and forking a new execution path"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Handling state expiration and race conditions if human review takes hours or days",
+        "Security validation: Verifying authentication and authorization on the approval webhook to prevent unauthorized state resumption"
+      ],
+      "minimum_passing_score": 8
+    },
+    "reference_doc_ids": [
+      "ref_llm_inference_and_rag"
+    ],
+    "ideal_answer": "1) Architecture: In LangGraph, compile the graph with `interrupt_before=['sensitive_tool_node']` or call `interrupt({'action': 'wire_transfer', 'amount': amount})`. When the agent decides to invoke the tool, the graph executes up to the node boundary and safely halts. 2) Checkpointing: The checkpointer (backed by Postgres or Redis) persists the entire state snapshot indexed by `thread_id`. The client receives the paused state and surfaces an approval prompt to the user or reviewer. 3) Resumption & Modification: If rejected, the human can update state with an explanation or cancel the run. If approved (or edited), the supervisor calls `graph.invoke(Command(resume=True), config={'configurable': {'thread_id': '...'}})`. The execution resumes exactly at the tool execution node without re-evaluating or re-billing upstream LLM reasoning tokens. 4) Time Travel: Because every state step is logged as a checkpoint revision, developers can rewind to step N-1 to inspect agent thought processes or fork alternative execution branches."
+  },
+  {
+    "id": "llm-rag-07",
+    "topic": "LLMs / RAG / Agents",
+    "subtopic": "Tool Calling Protocol & Guardrails",
+    "difficulty": "Basic",
+    "tags": [
+      "tool-calling",
+      "function-calling",
+      "json-schema",
+      "guardrails",
+      "error-handling"
+    ],
+    "question": "Explain the Tool Calling (Function Calling) protocol in modern LLMs. How do structured schemas, runtime tool execution, and error feedback loops work together when a model generates invalid arguments?",
+    "rubric": {
+      "key_concepts": [
+        "Tool Declaration: Developer registers Python tools as JSON Schema (or Pydantic models) specifying function name, parameter types, descriptions, and required fields in the model system payload",
+        "Model Invocation: The model decides whether to respond directly or emit a tool_calls payload containing function name and JSON arguments instead of prose",
+        "Runtime Execution: The client application (not the model) receives the structured JSON, validates it against schemas, executes the local code (e.g. database query, API fetch), and captures the output or exception",
+        "Tool Response Injection: Tool execution output is appended back into the conversation context as a message with role='tool' (or 'function'), matching the tool_call_id",
+        "Error Self-Correction Loop: If parameter validation fails or the tool raises an exception, the error message is passed back to the model as the tool result, allowing the model to inspect its mistake and generate corrected parameters"
+      ],
+      "trade_offs_and_edge_cases": [
+        "LLM hallucinating non-existent tools or parameters not defined in the schema",
+        "Sandboxing and security isolation to prevent arbitrary code execution or prompt injection via tool inputs"
+      ],
+      "minimum_passing_score": 7
+    },
+    "reference_doc_ids": [
+      "ref_llm_inference_and_rag"
+    ],
+    "ideal_answer": "1) Protocol Overview: Tool calling is a structured multi-turn contract. The developer provides tool specifications using JSON Schema describing expected parameters and descriptions. 2) Decision & Generation: When prompted, the model uses constrained decoding to generate a structured `tool_calls` object with function names and JSON argument strings. 3) Execution: The model itself never connects to external systems. The client runtime parses the arguments, executes the local function (e.g., `lookup_weather(city='Paris')`), and injects the output into the message history as `role='tool'` paired with the unique `tool_call_id`. 4) Error Handling & Self-Correction: If the arguments fail schema validation or the external API returns an error, the error traceback is sent back as the tool result. The LLM reads the error message on the next turn and self-corrects by re-emitting valid parameters."
+  },
+  {
+    "id": "llm-rag-08",
+    "topic": "LLMs / RAG / Agents",
+    "subtopic": "Event-Driven Workflow Automation & n8n",
+    "difficulty": "Mid",
+    "tags": [
+      "workflow-automation",
+      "n8n",
+      "webhooks",
+      "retries",
+      "structured-outputs",
+      "orchestration"
+    ],
+    "question": "How do you design an enterprise event-driven AI workflow automation pipeline (such as in n8n or cloud worker services)? Explain webhook ingestion, idempotency, retries with exponential backoff, structured output enforcement, and fallback error branches.",
+    "rubric": {
+      "key_concepts": [
+        "Webhook Ingestion & Idempotency: Ingesting events (e.g. Stripe payment, Zendesk ticket, GitHub issue) with unique event IDs, checking Redis/DB deduplication caches to prevent duplicate downstream side-effects on retry spikes",
+        "Structured Output Enforcement: Instructing models via strict JSON schemas (or Pydantic models) to eliminate regex parsing failures and guarantee downstream API compatibility",
+        "Retry Mechanisms: Handling transient LLM rate limits (429) or service outages (503) using exponential backoff with randomized jitter (wait = min(max_backoff, base * 2^attempt + jitter))",
+        "Error Branching & Dead Letter Queues (DLQ): When all retries fail or confidence scores fall below threshold, routing the event to an exception branch (Slack notification, DLQ table) for human operator review rather than failing silently",
+        "Deterministic Orchestration: Mixing deterministic business logic (branching, math, API joins) with non-deterministic LLM evaluation nodes to keep pipelines reliable and cost-effective"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Cost control on runaway loops or high-volume webhook storms",
+        "Handling schema changes in third-party API webhook payloads"
+      ],
+      "minimum_passing_score": 7
+    },
+    "reference_doc_ids": [
+      "ref_llm_inference_and_rag"
+    ],
+    "ideal_answer": "1) Ingestion & Idempotency: Webhook endpoints receive external triggers (e.g. new support ticket). The pipeline verifies signatures and checks a Redis deduplication key (`event:seen:{id}`) with a 24-hour TTL to ensure at-most-once processing even if the sender retries. 2) Structured AI Processing: The workflow routes the payload to an LLM node with constrained JSON schema output (enforcing fields: `urgency`, `category`, `draft_reply`). 3) Resilience: Wrap LLM and API nodes with exponential backoff and jitter for HTTP 429/500 errors (e.g., retrying up to 4 times with 1s, 2s, 4s, 8s intervals). 4) Error Branches: If retries exhaust or validation fails, an error trigger routes the payload to a Dead Letter Queue (DLQ) and pings an on-call engineer via Slack. 5) Determinism: Keep business logic (filtering, routing rules) in code/nodes, using the LLM solely for qualitative comprehension and drafting."
+  },
+  {
+    "id": "llm-rag-09",
+    "topic": "LLMs / RAG / Agents",
+    "subtopic": "LLM-as-a-Judge & Evaluation Frameworks",
+    "difficulty": "Mid",
+    "tags": [
+      "llm-as-a-judge",
+      "evaluation",
+      "ragas",
+      "groundedness",
+      "faithfulness",
+      "rubrics"
+    ],
+    "question": "What is 'LLM-as-a-Judge', and how is it used to benchmark and monitor production RAG pipelines? Explain the RAG Triad metrics (Context Relevance, Groundedness/Faithfulness, Answer Relevance), and how you mitigate judge bias.",
+    "rubric": {
+      "key_concepts": [
+        "LLM-as-a-Judge definition: Using a state-of-the-art frontier model (e.g. Gemini 1.5 Pro, GPT-4) prompted with explicit scoring rubrics, grading scales, and few-shot examples to automate evaluation of complex natural language responses",
+        "RAG Triad - Context Relevance: Measures whether retrieved knowledge chunks are relevant, dense, and non-distracting for answering the input query",
+        "RAG Triad - Groundedness / Faithfulness: Measures whether the generated answer claims can be directly verified and supported by the retrieved context chunks (zero ungrounded hallucinations)",
+        "RAG Triad - Answer Relevance: Measures whether the generated response directly addresses the user's question without evading or introducing unrelated fluff",
+        "Mitigating Judge Bias: Position bias mitigation (swapping response order in pairwise comparisons), Verbosity bias (explicitly penalizing unnecessary length), and Few-shot Calibration (providing benchmark examples with anchor score explanations)"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Cost and latency of running evaluator LLMs over large validation datasets",
+        "Self-enhancement bias (models tending to favor outputs generated by their own family)"
+      ],
+      "minimum_passing_score": 7
+    },
+    "reference_doc_ids": [
+      "ref_llm_inference_and_rag"
+    ],
+    "ideal_answer": "1) LLM-as-a-Judge: Automated evaluation that replaces expensive, slow human review by using an advanced model prompted with clear rubrics and few-shot examples to grade candidate answers. 2) RAG Triad: Context Relevance checks if retrieval retrieved signal vs noise; Faithfulness/Groundedness checks if every claim in the answer is verified by the retrieved context (preventing hallucination); Answer Relevance verifies the answer actually answers the user's prompt. 3) Mitigating Bias: Evaluator models exhibit position bias (preferring candidate A over B), verbosity bias (favoring long-winded answers), and self-enhancement bias. Mitigate by running pairwise comparisons with randomized order (swapping A and B and checking consistency), normalizing length penalties, and grounding the judge with deterministic rubrics and Likert score criteria."
+  }
+]
