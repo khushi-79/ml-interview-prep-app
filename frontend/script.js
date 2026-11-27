@@ -780,16 +780,16 @@ function renderMockSummary() {
 
     if (ev) {
       scoreBadge = `<span class="submission-score-pill">${ev.overall_score} / 10 · ${escapeHtml(ev.verdict || "")}</span>`;
-      if (ev.strengths?.length)      details += `<div style="margin-top:5px; color:#34d399; font-size:0.76rem;"><strong>Strengths:</strong> ${escapeHtml(ev.strengths.slice(0, 2).join("; "))}</div>`;
-      if (ev.missing_concepts?.length) details += `<div style="margin-top:3px; color:#fbbf24; font-size:0.76rem;"><strong>Gaps:</strong> ${escapeHtml(ev.missing_concepts.slice(0, 2).join("; "))}</div>`;
+      if (ev.strengths?.length)        details += `<div class="sub-strengths"><strong>Strengths:</strong> ${escapeHtml(ev.strengths.slice(0, 2).join("; "))}</div>`;
+      if (ev.missing_concepts?.length) details += `<div class="sub-gaps"><strong>Gaps:</strong> ${escapeHtml(ev.missing_concepts.slice(0, 2).join("; "))}</div>`;
     }
 
     item.innerHTML = `
       <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">
-        <strong style="font-size:0.82rem;">Q${i + 1}: ${escapeHtml(qObj ? qObj.question : "Question")}</strong>
+        <strong class="sub-question-title">Q${i + 1}: ${escapeHtml(qObj ? qObj.question : "Question")}</strong>
         ${scoreBadge}
       </div>
-      <p style="margin-top:6px; color:#a1a1aa; font-size:0.76rem;"><em>Your answer:</em> ${escapeHtml(sub.user_answer)}</p>
+      <p class="sub-user-answer"><em>Your answer:</em> ${escapeHtml(sub.user_answer)}</p>
       ${details}
     `;
     mockSubmissionsList.appendChild(item);

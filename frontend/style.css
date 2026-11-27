@@ -1781,5 +1781,132 @@ body {
   }
 }
 
+/* ── SUBMISSION ITEM TEXT CLASSES (theme-aware via CSS vars) ── */
+.sub-question-title {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.sub-user-answer {
+  margin-top: 6px;
+  color: var(--text-tertiary);
+  font-size: 0.76rem;
+}
+.sub-strengths {
+  margin-top: 5px;
+  color: #34d399;
+  font-size: 0.76rem;
+}
+.sub-gaps {
+  margin-top: 3px;
+  color: #fbbf24;
+  font-size: 0.76rem;
+}
+
+[data-theme="light"] .sub-strengths { color: #047857 !important; }
+[data-theme="light"] .sub-gaps      { color: #b45309 !important; }
+[data-theme="light"] .sub-user-answer  { color: #475569 !important; }
+[data-theme="light"] .sub-question-title { color: #0f172a !important; }
+
+/* ── LIGHT MODE — MOCK SUMMARY BANNER ────────────────────── */
+[data-theme="light"] .mock-summary-score-banner {
+  background: #f0fdf4 !important;
+  border-color: #bbf7d0 !important;
+}
+[data-theme="light"] .summary-score-large   { color: #047857 !important; }
+[data-theme="light"] .summary-verdict-large { color: #4338ca !important; }
+[data-theme="light"] .summary-subtitle      { color: #64748b !important; }
+[data-theme="light"] .summary-rank-badge {
+  background: rgba(16,185,129,0.1) !important;
+  border-color: rgba(16,185,129,0.3) !important;
+  color: #047857 !important;
+}
+
+/* ── LIGHT MODE — REPORT EXPORT CARD ─────────────────────── */
+[data-theme="light"] .report-export-header strong { color: #0f172a !important; }
+[data-theme="light"] .report-export-hint          { color: #64748b !important; }
+[data-theme="light"] .report-status-msg {
+  background: rgba(79,70,229,0.06) !important;
+  border-color: rgba(79,70,229,0.2) !important;
+  color: #3730a3 !important;
+}
+
+/* ── LIGHT MODE — SUBMISSION SCORE PILL ──────────────────── */
+[data-theme="light"] .submission-score-pill {
+  background: rgba(16,185,129,0.12) !important;
+  color: #047857 !important;
+  border-color: rgba(16,185,129,0.3) !important;
+}
+
+/* ── LIGHT MODE — MOCK STAGE CARDS ───────────────────────── */
+[data-theme="light"] .mock-stage-card strong { color: #0f172a !important; }
+[data-theme="light"] .mock-stage-card p      { color: #64748b !important; }
+
+/* ── LIGHT MODE — SCORECARD ───────────────────────────────── */
+[data-theme="light"] .scorecard-header      { border-bottom-color: #e2e8f0 !important; }
+[data-theme="light"] .scorecard-title       { color: #0f172a !important; }
+[data-theme="light"] .overall-num           { color: #047857 !important; }
+[data-theme="light"] .overall-den           { color: #94a3b8 !important; }
+[data-theme="light"] .scorecard-verdict {
+  background: rgba(16,185,129,0.08) !important;
+  border-color: rgba(16,185,129,0.25) !important;
+  color: #047857 !important;
+}
+[data-theme="light"] .meter-bar  { background: #e2e8f0 !important; }
+[data-theme="light"] .bd-header  { color: #64748b !important; }
+[data-theme="light"] .bd-header strong { color: #0f172a !important; }
+
+/* ── LIGHT MODE — FEEDBACK BLOCKS ────────────────────────── */
+[data-theme="light"] .strengths-block {
+  background: rgba(16,185,129,0.06) !important;
+  border-color: rgba(16,185,129,0.25) !important;
+  color: #065f46 !important;
+}
+[data-theme="light"] .strengths-block h4 { color: #047857 !important; }
+[data-theme="light"] .missing-block {
+  background: rgba(245,158,11,0.06) !important;
+  border-color: rgba(245,158,11,0.25) !important;
+  color: #78350f !important;
+}
+[data-theme="light"] .missing-block h4 { color: #b45309 !important; }
+[data-theme="light"] .errors-block {
+  background: rgba(239,68,68,0.05) !important;
+  border-color: rgba(239,68,68,0.2) !important;
+  color: #7f1d1d !important;
+}
+[data-theme="light"] .errors-block h4 { color: #b91c1c !important; }
+
+/* ── LIGHT MODE — BOARD ───────────────────────────────────── */
+[data-theme="light"] .board-topic-card {
+  background: #ffffff !important;
+  border-color: #e2e8f0 !important;
+}
+[data-theme="light"] .board-topic-name  { color: #0f172a !important; }
+[data-theme="light"] .board-topic-count { color: #64748b !important; }
+[data-theme="light"] .board-topic-bar   { background: #e2e8f0 !important; }
+[data-theme="light"] .score-chip {
+  background: #f8fafc !important;
+  border-color: #e2e8f0 !important;
+  color: #334155 !important;
+}
+[data-theme="light"] .score-chip strong { color: #047857 !important; }
+[data-theme="light"] .about-section     { border-color: #e2e8f0 !important; }
+[data-theme="light"] .about-section > summary { color: #64748b !important; }
+
+/* ── LIGHT MODE — MOCK PROGRESS & STEP INDICATOR ─────────── */
+[data-theme="light"] .mock-progress-bar    { background: #e2e8f0 !important; }
+[data-theme="light"] .mock-step-indicator  { color: #0f172a !important; }
+[data-theme="light"] .mock-start-desc      { color: #64748b !important; }
+
+/* ── LIGHT MODE — INFO BANNER ─────────────────────────────── */
+[data-theme="light"] .info-banner {
+  background: rgba(234,179,8,0.08) !important;
+  border-color: rgba(234,179,8,0.3) !important;
+  color: #78350f !important;
+}
+
+/* ── LIGHT MODE — MOCK CONTAINER BACKGROUND ───────────────── */
+[data-theme="light"] .mock-container { background: var(--bg-base) !important; }
+
 /* hidden utility */
 .hidden { display: none !important; }
