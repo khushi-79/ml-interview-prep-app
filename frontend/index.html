@@ -3,80 +3,458 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>ML Interview Prep</title>
+  <title>CoreCheck — Developer Interview Workspace</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
 
   <div class="app">
 
-    <!-- ── SIDEBAR ─────────────────────────────────── -->
-    <aside class="sidebar">
-      <h1 class="logo">🧠 ML Prep</h1>
-      <p class="tagline">Your AI interview coach</p>
+    <!-- ── SIDEBAR ──────────────────────────────────────── -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-header">
+        <div class="logo-row">
+          <span class="logo-mark">✦</span>
+          <h1 class="logo">CoreCheck</h1>
+        </div>
+        <p class="tagline">Developer Interview Workspace</p>
+      </div>
 
-      <div class="quick-prompts">
+      <!-- Nav -->
+      <nav class="nav-modes">
+        <p class="section-label">Navigation</p>
+        <button class="mode-btn active" id="modeHomeBtn" data-mode="home">
+          <span class="nav-icon">⌂</span> Home
+        </button>
+        <button class="mode-btn" id="modePracticeBtn" data-mode="practice">
+          <span class="nav-icon">◈</span> Practice
+        </button>
+        <button class="mode-btn" id="modeMockBtn" data-mode="mock">
+          <span class="nav-icon">◷</span> Mock Interview
+        </button>
+        <button class="mode-btn" id="modeChatBtn" data-mode="chat">
+          <span class="nav-icon">◇</span> AI Coach
+        </button>
+      </nav>
+
+      <!-- Contextual: Practice Filters -->
+      <div class="sidebar-context hidden" id="practiceSidebarSection">
+        <p class="section-label">Filters</p>
+        <div class="filter-group">
+          <label for="topicSelect">Topic</label>
+          <select id="topicSelect" class="filter-select">
+            <option value="">All Topics</option>
+          </select>
+        </div>
+        <div class="filter-group">
+          <label for="difficultySelect">Level</label>
+          <select id="difficultySelect" class="filter-select">
+            <option value="">All Levels</option>
+            <option value="Basic">Basic</option>
+            <option value="Mid">Mid</option>
+            <option value="Senior">Senior</option>
+            <option value="Staff">Staff</option>
+          </select>
+        </div>
+        <button class="action-btn secondary small" id="randomQuestionBtn">↻ Random</button>
+      </div>
+
+      <!-- Contextual: Mock Sidebar -->
+      <div class="sidebar-context hidden" id="mockSidebarSection">
+        <p class="section-label">Mock Interview</p>
+        <div class="mock-sidebar-info">
+          <div class="mock-stage-row"><span class="stage-dot s1"></span> Stage 1 — ML / DL</div>
+          <div class="mock-stage-row"><span class="stage-dot s2"></span> Stage 2 — LLMs / RAG</div>
+          <div class="mock-stage-row"><span class="stage-dot s3"></span> Stage 3 — Backend / Systems</div>
+        </div>
+        <button class="action-btn primary small" id="startMockBtn">▶ Start New Mock</button>
+      </div>
+
+      <!-- Contextual: Chat Prompts -->
+      <div class="sidebar-context hidden" id="chatSidebarSection">
         <p class="section-label">Quick Prompts</p>
-
-        <!-- Each button sends a preset message to the chat.
-             data-prompt is read by JavaScript — no hardcoding in JS. -->
-        <button class="prompt-btn" data-prompt="Ask me a hard ML interview question">
-          🎯 Quiz me
-        </button>
-        <button class="prompt-btn" data-prompt="What ML topics should I study next based on our conversation?">
-          📚 What to study next
-        </button>
-        <button class="prompt-btn" data-prompt="Explain the attention mechanism simply">
-          💡 Explain Attention
-        </button>
-        <button class="prompt-btn" data-prompt="Explain the difference between bagging and boosting">
-          💡 Bagging vs Boosting
-        </button>
-        <button class="prompt-btn" data-prompt="What are the most common ML interview questions at top tech companies?">
-          🏢 Top company Qs
-        </button>
-      </div>
-
-      <!-- Clears the conversation history on the server -->
-      <button class="clear-btn" id="clearBtn">🗑️ New Chat</button>
-    </aside>
-
-    <!-- ── MAIN CHAT AREA ──────────────────────────── -->
-    <main class="chat-container">
-
-      <div class="chat-header">
-        <span class="status-dot" id="statusDot"></span>
-        <span id="statusText">Connecting...</span>
-      </div>
-
-      <!-- Messages appear here, scrollable -->
-      <div class="messages" id="messages">
-        <!-- Welcome message shown before user types anything -->
-        <div class="message bot-message">
-          <div class="message-content">
-            👋 Hey! I'm your ML interview coach.<br><br>
-            Try: <em>"explain transformers"</em>, <em>"quiz me on CNNs"</em>, 
-            or <em>"what should I study next?"</em>
-          </div>
+        <div class="quick-prompts">
+          <button class="prompt-btn" data-prompt="Explain the difference between Adam and AdamW optimizers">Adam vs AdamW</button>
+          <button class="prompt-btn" data-prompt="Why is LayerNorm preferred over BatchNorm in Transformers?">LayerNorm vs BatchNorm</button>
+          <button class="prompt-btn" data-prompt="Explain KV cache memory bottlenecks and how GQA helps">KV Cache & GQA</button>
+          <button class="prompt-btn" data-prompt="How do you achieve idempotency in distributed Kafka event consumers?">Kafka Idempotency</button>
+          <button class="prompt-btn" data-prompt="What ML and Backend topics should I study next?">Study Roadmap</button>
         </div>
       </div>
 
-      <!-- Input bar at the bottom -->
-      <div class="input-area">
-        <textarea
-          id="userInput"
-          placeholder="Ask a concept, request a quiz, or say 'what should I study next'..."
-          rows="1"
-        ></textarea>
-        <button id="sendBtn">Send ↑</button>
+      <!-- Sidebar Footer -->
+      <div class="sidebar-footer">
+        <div class="session-badge">
+          <span class="session-label">session</span>
+          <span id="sessionDisplay" class="session-id">...</span>
+        </div>
+        <button class="clear-btn" id="clearBtn">Reset Session</button>
       </div>
+    </aside>
+
+    <!-- Mobile Drawer Backdrop -->
+    <div id="sidebarBackdrop" class="sidebar-backdrop"></div>
+
+    <!-- ── MAIN CONTENT ─────────────────────────────────── -->
+    <main class="main-container">
+
+      <!-- Top bar -->
+      <header class="top-header">
+        <div class="header-left">
+          <button id="mobileMenuBtn" class="mobile-menu-btn" aria-label="Toggle navigation menu" title="Open Menu">
+            <span class="hamburger-icon">☰</span>
+          </button>
+          <span class="view-title" id="viewTitle">Home</span>
+        </div>
+        <div class="header-right">
+          <button id="themeToggleBtn" class="theme-toggle-btn" title="Toggle Light/Dark Theme" aria-label="Toggle Theme">
+            <span id="themeIcon">☀️</span>
+            <span id="themeLabel" class="theme-label">Light</span>
+          </button>
+          <span class="status-dot" id="statusDot"></span>
+          <span id="statusText" class="status-text">Connecting...</span>
+        </div>
+      </header>
+
+      <!-- ── VIEW 0: HOME ─────────────────────────────── -->
+      <section class="view-panel" id="homeView">
+        <div class="home-container">
+
+          <!-- Hero -->
+          <div class="home-hero">
+            <div class="home-hero-text">
+              <h2 class="home-title">CoreCheck</h2>
+              <p class="home-subtitle">A focused workspace to practice and check your readiness for ML, Backend, and Systems interviews.</p>
+            </div>
+            <div class="home-status-pill" id="homeStatusPill">
+              <span class="status-dot-sm" id="homeStatusDot"></span>
+              <span id="homeStatusLabel">Checking backend…</span>
+            </div>
+          </div>
+
+          <!-- Offline / no-API callout (shown when backend is down) -->
+          <div class="info-banner hidden" id="offlineBanner">
+            <span class="info-banner-icon">⚠</span>
+            <div>
+              <strong>Backend not reachable.</strong> Make sure <code>python app.py</code> is running in your terminal, and that <code>GEMINI_API_KEY</code> is set in <code>backend/.env</code>. You can still browse questions and structure your answers offline.
+            </div>
+          </div>
+
+          <!-- Entry points -->
+          <div class="home-cards-grid">
+            <button class="home-card" id="homeGoPractice">
+              <span class="home-card-icon">◈</span>
+              <strong>Practice</strong>
+              <p>Browse questions by topic and level. Evaluate your answer against a rubric and see grounded references.</p>
+            </button>
+            <button class="home-card" id="homeGoMock">
+              <span class="home-card-icon">◷</span>
+              <strong>Mock Interview</strong>
+              <p>Staged 3-question session across ML, LLMs, and Backend. Each answer is scored and summarised at the end.</p>
+            </button>
+            <button class="home-card" id="homeGoChat">
+              <span class="home-card-icon">◇</span>
+              <strong>AI Coach</strong>
+              <p>Ask anything — concept clarifications, trade-off walkthroughs, or what to study next.</p>
+            </button>
+          </div>
+
+          <!-- Board: topic progress & readiness rank -->
+          <div class="board-section">
+            <div class="board-header">
+              <h3 class="board-title">Your Board</h3>
+              <span class="readiness-badge" id="readinessBadge">— Not started</span>
+            </div>
+
+            <div class="board-grid" id="boardGrid">
+              <!-- Dynamically populated by JS -->
+              <div class="board-topic-card skeleton"></div>
+              <div class="board-topic-card skeleton"></div>
+              <div class="board-topic-card skeleton"></div>
+              <div class="board-topic-card skeleton"></div>
+            </div>
+
+            <div class="recent-scores-row" id="recentScoresRow">
+              <!-- Filled in when mock sessions exist -->
+            </div>
+          </div>
+
+          <!-- About section -->
+          <details class="about-section">
+            <summary>What is CoreCheck? (and how it works)</summary>
+            <div class="about-body">
+              <p><strong>CoreCheck</strong> is a local-first developer interview prep workspace. It has three layers:</p>
+              <ul>
+                <li><strong>Question Bank</strong> — 5 topic areas (ML/DL, Transformers/LLMs, RAG/Agents, Backend APIs, System Design) with difficulty tags and rubric guidelines.</li>
+                <li><strong>Grounded References (RAG)</strong> — When you request references or evaluate an answer, the app retrieves relevant chunks from curated markdown notes using hybrid BM25 + dense embedding search.</li>
+                <li><strong>Rubric Evaluator</strong> — Your answer is scored across Technical Accuracy, Key Concepts, Trade-offs, and Clarity. When the Gemini API is unavailable, a local heuristic fallback is used.</li>
+              </ul>
+              <p class="about-note">If the backend is offline or no API key is set, the question browser and answer notepad still work. AI features (evaluation, coaching, dense retrieval) need a valid <code>GEMINI_API_KEY</code> in <code>backend/.env</code>.</p>
+            </div>
+          </details>
+
+        </div>
+      </section>
+
+      <!-- ── VIEW 1: PRACTICE ─────────────────────────── -->
+      <section class="view-panel hidden" id="practiceView">
+        <div class="drill-container">
+          <div class="question-card" id="practiceQuestionCard">
+            <div class="card-meta">
+              <span class="badge topic-badge" id="pqTopic">Loading…</span>
+              <span class="badge subtopic-badge" id="pqSubtopic">…</span>
+              <span class="badge difficulty-badge" id="pqDifficulty">…</span>
+            </div>
+
+            <h2 class="question-text" id="pqText">Loading question…</h2>
+            <div class="tag-list" id="pqTags"></div>
+
+            <details class="rubric-preview">
+              <summary>Rubric Guidelines</summary>
+              <div class="rubric-content" id="pqRubricContent"></div>
+            </details>
+          </div>
+
+          <!-- Answer area -->
+          <div class="practice-answer-box">
+            <label for="practiceUserAnswer" class="field-label">Your Answer</label>
+            <textarea
+              id="practiceUserAnswer"
+              class="code-textarea"
+              placeholder="Write your answer here — cover the core concept, trade-offs, and when you'd use it in production…"
+              rows="6"
+            ></textarea>
+
+            <div class="practice-actions">
+              <button class="action-btn secondary" id="pqPrevBtn">← Prev</button>
+              <button class="action-btn secondary" id="pqNextBtn">Next →</button>
+              <button class="action-btn outline" id="pqToggleReferencesBtn">References</button>
+              <button class="action-btn outline" id="pqToggleAnswerBtn">Ideal Answer</button>
+              <button class="action-btn primary" id="pqEvaluateBtn">Evaluate</button>
+            </div>
+          </div>
+
+          <!-- Scorecard (hidden until evaluated) -->
+          <div class="evaluation-scorecard hidden" id="pqScorecard">
+            <div class="scorecard-header">
+              <div class="scorecard-left">
+                <span class="scorecard-title">Evaluation</span>
+                <span class="scorecard-verdict" id="scorecardVerdict">—</span>
+              </div>
+              <div class="scorecard-overall">
+                <span class="overall-num" id="scorecardOverallNum">—</span>
+                <span class="overall-den">/ 10</span>
+              </div>
+            </div>
+
+            <div class="scorecard-breakdown-grid">
+              <div class="breakdown-card">
+                <div class="bd-header"><span>Technical Accuracy</span><strong id="bdTechAcc">—</strong></div>
+                <div class="meter-bar"><div class="meter-fill" id="meterTechAcc" style="width:0%"></div></div>
+              </div>
+              <div class="breakdown-card">
+                <div class="bd-header"><span>Key Concepts</span><strong id="bdKeyCov">—</strong></div>
+                <div class="meter-bar"><div class="meter-fill" id="meterKeyCov" style="width:0%"></div></div>
+              </div>
+              <div class="breakdown-card">
+                <div class="bd-header"><span>Trade-offs</span><strong id="bdTradeoffs">—</strong></div>
+                <div class="meter-bar"><div class="meter-fill" id="meterTradeoffs" style="width:0%"></div></div>
+              </div>
+              <div class="breakdown-card">
+                <div class="bd-header"><span>Clarity</span><strong id="bdClarity">—</strong></div>
+                <div class="meter-bar"><div class="meter-fill" id="meterClarity" style="width:0%"></div></div>
+              </div>
+            </div>
+
+            <div class="scorecard-sections">
+              <div class="feedback-block strengths-block">
+                <h4>Strengths</h4>
+                <ul id="scorecardStrengthsList"></ul>
+              </div>
+              <div class="feedback-block missing-block">
+                <h4>Gaps</h4>
+                <ul id="scorecardMissingList"></ul>
+              </div>
+              <div class="feedback-block errors-block hidden" id="scorecardErrorsBlock">
+                <h4>Errors</h4>
+                <ul id="scorecardErrorsList"></ul>
+              </div>
+              <div class="followup-box">
+                <div class="followup-header">
+                  <span>Follow-up question</span>
+                  <button class="action-btn outline small" id="practiceFollowupBtn">Practice in Coach</button>
+                </div>
+                <p id="scorecardFollowupText"></p>
+              </div>
+            </div>
+          </div>
+
+          <!-- References card -->
+          <div class="references-card hidden" id="pqReferencesCard">
+            <div class="references-header">
+              <h3>References</h3>
+              <span class="references-badge" id="pqReferencesMethod">hybrid</span>
+            </div>
+            <div class="references-body" id="pqReferencesBody"></div>
+          </div>
+
+          <!-- Ideal answer card -->
+          <div class="ideal-answer-card hidden" id="pqIdealAnswerCard">
+            <h3>Model Answer</h3>
+            <div class="ideal-answer-body" id="pqIdealAnswerBody"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── VIEW 2: MOCK INTERVIEW ───────────────────── -->
+      <section class="view-panel hidden" id="mockView">
+        <div class="mock-container">
+
+          <!-- Welcome / Start screen -->
+          <div class="mock-start-card" id="mockStartPanel">
+            <h2>Mock Technical Interview</h2>
+            <p class="mock-start-desc">3 staged questions across ML, LLMs, and Backend. Each answer is scored and you'll get a full report at the end.</p>
+            <div class="mock-stages-grid">
+              <div class="mock-stage-card">
+                <span class="stage-num">1</span>
+                <strong>ML & DL Core</strong>
+                <p>Fundamentals, optimisers, normalisation.</p>
+              </div>
+              <div class="mock-stage-card">
+                <span class="stage-num">2</span>
+                <strong>LLMs & RAG</strong>
+                <p>Attention, KV cache, retrieval pipelines.</p>
+              </div>
+              <div class="mock-stage-card">
+                <span class="stage-num">3</span>
+                <strong>Backend & Systems</strong>
+                <p>Concurrency, distributed systems, APIs.</p>
+              </div>
+            </div>
+
+            <!-- Level Selector -->
+            <div class="mock-config-box">
+              <div class="mock-config-row">
+                <label for="mockDifficultySelect" class="mock-config-label">Target Difficulty:</label>
+                <select id="mockDifficultySelect" class="filter-select mock-level-select">
+                  <option value="">All Levels (Mixed)</option>
+                  <option value="Basic">Basic</option>
+                  <option value="Mid">Mid</option>
+                  <option value="Senior">Senior</option>
+                  <option value="Staff">Staff</option>
+                </select>
+              </div>
+              <span class="mock-config-hint">Filter questions strictly to your preparation level, or keep Mixed for standard multi-tier interviews.</span>
+            </div>
+
+            <button class="action-btn primary" id="mockMainStartBtn">▶ Start Interview</button>
+          </div>
+
+          <!-- Active question panel -->
+          <div class="hidden" id="mockActivePanel">
+            <div class="mock-progress-bar">
+              <div class="mock-progress-fill" id="mockProgressFill" style="width:10%"></div>
+            </div>
+
+            <div class="mock-header-row">
+              <span class="mock-step-indicator" id="mockStepIndicator">Question 1 of 3</span>
+              <span class="badge topic-badge" id="mockTopicBadge">…</span>
+              <span class="badge difficulty-badge" id="mockDiffBadge">…</span>
+            </div>
+
+            <div class="question-card">
+              <h2 class="question-text" id="mockQuestionText">Loading…</h2>
+              <div class="tag-list" id="mockQuestionTags"></div>
+            </div>
+
+            <div class="practice-answer-box">
+              <label for="mockAnswerInput" class="field-label">Your Answer</label>
+              <textarea
+                id="mockAnswerInput"
+                class="code-textarea"
+                placeholder="Walk through your reasoning clearly…"
+                rows="7"
+              ></textarea>
+              <div class="mock-actions">
+                <button class="action-btn primary" id="mockSubmitAnswerBtn">Submit & Continue →</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Summary / Completed -->
+          <div class="mock-completed-card hidden" id="mockSummaryPanel">
+            <h2>Interview Complete</h2>
+            <p class="summary-subtitle">Here's how you did:</p>
+
+            <div class="mock-summary-score-banner" id="mockSummaryScoreBanner">
+              <div class="summary-score-large" id="mockSummaryAvgScore">— / 10</div>
+              <div class="summary-verdict-large" id="mockSummaryVerdict">—</div>
+              <div class="summary-rank-badge" id="mockSummaryRankBadge">Readiness: Analyzing...</div>
+            </div>
+
+            <!-- Email & Export Report Box -->
+            <div class="report-export-card" id="reportExportCard">
+              <div class="report-export-header">
+                <strong>📨 Email & Export Report</strong>
+                <span class="report-export-hint">Save your score breakdown and submission notes</span>
+              </div>
+              <div class="report-email-row">
+                <input
+                  type="email"
+                  id="reportEmailInput"
+                  class="report-email-input"
+                  placeholder="Enter email to receive report..."
+                />
+                <button class="action-btn primary small" id="reportSendEmailBtn">Send Report</button>
+              </div>
+              <div class="report-actions-row">
+                <button class="action-btn outline small" id="reportCopyBtn">📋 Copy Summary</button>
+                <button class="action-btn outline small" id="reportDownloadBtn">⬇ Download (.md)</button>
+              </div>
+              <div class="report-status-msg hidden" id="reportStatusMsg"></div>
+            </div>
+
+            <div class="submissions-list" id="mockSubmissionsList"></div>
+            <button class="action-btn secondary" id="mockRestartBtn">Start Another Mock</button>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- ── VIEW 3: AI COACH ─────────────────────────── -->
+      <section class="view-panel hidden" id="chatView">
+        <div class="chat-inner">
+          <div class="chat-header-bar">
+            <div class="chat-header-meta">
+              <span class="chat-header-title">Technical Coach Discussion</span>
+              <span class="chat-header-sub">Grounding with knowledge base references & live feedback</span>
+            </div>
+            <button class="action-btn outline small" id="newChatBtn" title="Start a fresh chat thread">＋ New Chat</button>
+          </div>
+
+          <div class="messages" id="messages">
+            <div class="message bot-message">
+              <div class="message-content">
+                Hey! I'm your CoreCheck AI Coach.<br><br>
+                Ask me anything: <em>"Explain FlashAttention"</em>, <em>"How does KV cache scaling work?"</em>, or <em>"What should I study next?"</em>
+              </div>
+            </div>
+          </div>
+
+          <div class="input-area">
+            <textarea
+              id="userInput"
+              placeholder="Ask a technical question…"
+              rows="1"
+            ></textarea>
+            <button id="sendBtn">Send</button>
+          </div>
+        </div>
+      </section>
 
     </main>
   </div>
 
-  <!-- marked.js: converts Markdown text → HTML
-       e.g. **bold** becomes <strong>bold</strong>
-       We load it from CDN so no install needed. -->
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
   <script src="script.js"></script>
 </body>
