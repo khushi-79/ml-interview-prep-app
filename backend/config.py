@@ -1,0 +1,55 @@
+"""
+Central configuration for the ML & Backend Interview Prep App.
+"""
+
+import os
+from pathlib import Path
+# Base paths
+BACKEND_DIR = Path(__file__).resolve().parent
+PROJECT_DIR = BACKEND_DIR.parent
+DATA_DIR = BACKEND_DIR / "data"
+QUESTIONS_DIR = DATA_DIR / "questions"
+SESSIONS_DIR = DATA_DIR / "sessions"
+KNOWLEDGE_BASE_DIR = DATA_DIR / "knowledge_base"
+
+# Ensure runtime directories exist
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+QUESTIONS_DIR.mkdir(parents=True, exist_ok=True)
+SESSIONS_DIR.mkdir(parents=True, exist_ok=True)
+KNOWLEDGE_BASE_DIR.mkdir(parents=True, exist_ok=True)
+
+try:
+    from dotenv import load_dotenv
+    load_dotenv(BACKEND_DIR / ".env")
+except ImportError:
+    # Graceful standard-library fallback for loading .env
+    env_file = BACKEND_DIR / ".env"
+    if env_file.exists():
+        with open(env_file, "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    k, v = line.split("=", 1)
+                    k, v = k.strip(), v.strip().strip("'\"")
+                    if k not in os.environ:
+                        os.environ[k] = v
+
+# LLM & Embedding Settings
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
+# Active, supported models: gemini-3-flash-preview, gemini-flash-lite-latest
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3-flash-preview")
+GEMINI_FALLBACK_MODELS = [
+    GEMINI_MODEL,
+    "gemini-3-flash-preview",
+    "gemini-flash-lite-latest",
+    "gemini-flash-latest",
+]
+GEMINI_EMBEDDING_MODEL = os.environ.get("GEMINI_EMBEDDING_MODEL", "models/gemini-embedding-001")
+
+# Conversation and Session Settings
+DEFAULT_SESSION_ID = "default_session"
+MAX_HISTORY_PAIRS = int(os.environ.get("MAX_HISTORY_PAIRS", "3"))
+
+# App Settings
+PORT = int(os.environ.get("PORT", "5000"))
+DEBUG = os.environ.get("FLASK_DEBUG", "True").lower() in ("true", "1", "yes")

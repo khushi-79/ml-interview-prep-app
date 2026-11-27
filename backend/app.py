@@ -1,124 +1,302 @@
 # =============================================================
-# ML Interview Prep App — Backend (Streaming, fixed)
+# ML & Backend Interview Prep App — API Gateway
 # =============================================================
 
-from flask import Flask, request, jsonify, Response, stream_with_context
-from flask_cors import CORS
-import google.generativeai as genai
-from dotenv import load_dotenv
 import os
 import json
-from datetime import datetime
+from flask import Flask, request, jsonify, Response, stream_with_context
 
-load_dotenv()
+# Config & Services
+from config import GEMINI_MODEL, GEMINI_EMBEDDING_MODEL, PORT, DEBUG, DEFAULT_SESSION_ID
+from services.session_service import session_service
+from services.question_service import question_service
+from services.gemini_service import gemini_service
+from services.rag_service import rag_service
+from services.evaluation_service import evaluation_service
+from services.email_service import email_service, compute_score_rank
 
 app = Flask(__name__)
-CORS(app)
 
-genai.configure(api_key=os.environ.get("GEMINI_API_KEY"))
+# Enable CORS with graceful fallback
+try:
+    from flask_cors import CORS
+    CORS(app)
+except ImportError:
+    pass
 
-MODEL_NAME       = "gemini-3.8-flash"
-HISTORY_FILE     = "conversation_history.json"
-MAX_HISTORY_PAIRS = 10
-
-SYSTEM_PROMPT = """You are an expert ML interview coach helping someone with 2 years of 
-experience prepare for machine learning engineering interviews.
-
-The user already understands: forward pass, backprop, chain rule, matrix shapes, 
-vanishing gradients, ReLU vs Sigmoid, loss functions, gradient descent, training loops.
-Do NOT re-explain these basics unless specifically asked.
-
-Your job:
-1. EXPLAIN — Give clear, concise explanations of ML concepts. Use analogies, 
-   but don't be patronizing. The user is smart.
-2. QUIZ — When asked, generate interview-style questions, then evaluate their answers 
-   with specific feedback (what was right, what was missing, what to study).
-3. GUIDE — When asked "what should I study next", identify weak areas from the 
-   conversation and suggest a prioritized study plan.
-
-Style rules:
-- Short paragraphs. No walls of text.
-- Use bullet points for lists.
-- If explaining math, show the equation AND the intuition behind it.
-- Be direct. Skip filler phrases like "Great question!".
-- When you ask a quiz question, wait for the user's answer before giving the answer.
-"""
+@app.after_request
+def apply_cors_headers(response):
+    response.headers["Access-Control-Allow-Origin"] = "*"
+    response.headers["Access-Control-Allow-Headers"] = "Content-Type,Authorization"
+    response.headers["Access-Control-Allow-Methods"] = "GET,POST,PUT,DELETE,OPTIONS"
+    return response
 
 
-# ── HELPERS ──────────────────────────────────────────────────
+# ── HEALTH & STATUS ──────────────────────────────────────────
 
-def load_history():
+@app.route("/health", methods=["GET"])
+def health():
+    return jsonify({
+        "status": "ok",
+        "model": GEMINI_MODEL,
+        "embedding_model": GEMINI_EMBEDDING_MODEL,
+        "total_questions": len(question_service._questions),
+        "total_topics": len(question_service.get_topics()),
+        "rag": rag_service.get_stats(),
+    })
+
+
+# ── QUESTION BANK & PRACTICE APIS ─────────────────────────────
+
+@app.route("/api/topics", methods=["GET"])
+def get_topics():
+    """Return list of distinct topics, subtopics, and difficulty counts."""
+    topics = question_service.get_topics()
+    return jsonify({"topics": topics})
+
+
+@app.route("/api/questions", methods=["GET"])
+def list_questions():
     """
-    Load, sanitize, and trim history.
-    Returns Gemini-formatted messages: [{role, parts:[{text}]}, ...]
-    
-    Key rule: history must strictly alternate user/model.
-    Trailing user message is dropped (we add it via generate_content).
+    Filter questions by topic, subtopic, difficulty, tag, or search.
+    Query params: topic, subtopic, difficulty, tag, search, include_answers (bool)
     """
-    if not os.path.exists(HISTORY_FILE):
-        return []
+    topic = request.args.get("topic")
+    subtopic = request.args.get("subtopic")
+    difficulty = request.args.get("difficulty")
+    tag = request.args.get("tag")
+    search = request.args.get("search")
+    include_answers = request.args.get("include_answers", "false").lower() in ("true", "1")
 
-    with open(HISTORY_FILE, "r") as f:
-        data = json.load(f)
+    questions = question_service.get_questions(
+        topic=topic,
+        subtopic=subtopic,
+        difficulty=difficulty,
+        tag=tag,
+        search=search,
+        include_answers=include_answers
+    )
+    return jsonify({
+        "count": len(questions),
+        "questions": questions
+    })
 
-    raw = []
-    for msg in data:
-        role = "model" if msg["role"] == "assistant" else msg["role"]
-        raw.append({"role": role, "parts": [{"text": msg["content"]}]})
 
-    # Enforce strict alternation
-    sanitized = []
-    for msg in raw:
-        if not sanitized:
-            if msg["role"] == "user":
-                sanitized.append(msg)
+@app.route("/api/questions/<question_id>", methods=["GET"])
+def get_question(question_id):
+    """Retrieve details for a single question."""
+    include_answer = request.args.get("include_answer", "true").lower() in ("true", "1")
+    q = question_service.get_question_by_id(question_id, include_answer=include_answer)
+    if not q:
+        return jsonify({"error": f"Question '{question_id}' not found"}), 404
+    return jsonify({"question": q})
+
+
+@app.route("/api/questions/random", methods=["GET"])
+def get_random_question():
+    """Get a single random question matching optional topic and difficulty filters."""
+    topic = request.args.get("topic")
+    difficulty = request.args.get("difficulty")
+    include_answer = request.args.get("include_answer", "false").lower() in ("true", "1")
+
+    q = question_service.get_random_question(topic=topic, difficulty=difficulty, include_answer=include_answer)
+    if not q:
+        return jsonify({"error": "No questions match the specified criteria"}), 404
+    return jsonify({"question": q})
+
+
+# ── EVALUATION & SCORING APIS ─────────────────────────────
+
+@app.route("/api/evaluate", methods=["POST"])
+def evaluate_question_answer():
+    """
+    Grade a candidate's response against the rubric, trade-offs, and citations.
+    Payload: { question_id: str, user_answer: str, session_id?: str }
+    """
+    data = request.get_json() or {}
+    question_id = data.get("question_id")
+    user_answer = (data.get("user_answer") or "").strip()
+    session_id = data.get("session_id") or DEFAULT_SESSION_ID
+
+    if not question_id:
+        return jsonify({"error": "Missing 'question_id'"}), 400
+    if not user_answer:
+        return jsonify({"error": "Candidate answer cannot be empty"}), 400
+
+    try:
+        scorecard = evaluation_service.evaluate_answer(
+            question_id=question_id,
+            user_answer=user_answer,
+            session_id=session_id
+        )
+        return jsonify({"evaluation": scorecard})
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"error": f"Evaluation error: {str(e)}"}), 500
+
+
+# ── MOCK INTERVIEW APIS ───────────────────────────────────────
+
+@app.route("/api/mock/start", methods=["POST"])
+def start_mock():
+    """
+    Initialize a staged mock interview session.
+    Payload: { session_id?: str, role_target?: str, num_questions?: int, difficulty?: str }
+    """
+    data = request.get_json() or {}
+    session_id = data.get("session_id") or DEFAULT_SESSION_ID
+    role_target = data.get("role_target", "Senior ML / Backend Engineer")
+    num_questions = int(data.get("num_questions", 3))
+    difficulty = data.get("difficulty")
+
+    playlist = question_service.generate_mock_interview(
+        role_target=role_target,
+        num_questions=num_questions,
+        difficulty=difficulty
+    )
+    if not playlist:
+        return jsonify({"error": "Failed to assemble mock interview playlist"}), 500
+
+    mock_state = session_service.start_mock_interview(
+        session_id=session_id,
+        questions=playlist,
+        role_target=role_target
+    )
+    return jsonify({"session_id": session_id, "mock_interview": mock_state})
+
+
+@app.route("/api/mock/<session_id>", methods=["GET"])
+def get_mock_state(session_id):
+    """Fetch current progress and question in the mock interview."""
+    state = session_service.get_mock_state(session_id)
+    return jsonify({"session_id": session_id, "mock_interview": state}), 200
+
+
+@app.route("/api/mock/answer", methods=["POST"])
+@app.route("/api/mock/submit", methods=["POST"])
+def submit_mock_answer():
+    """
+    Record an answer for the current mock question, evaluate against rubric, and advance progress.
+    Payload: { session_id: str, question_id: str, user_answer: str, skip_evaluation?: bool }
+    """
+    data = request.get_json() or {}
+    session_id = data.get("session_id") or DEFAULT_SESSION_ID
+    question_id = data.get("question_id")
+    user_answer = (data.get("user_answer") or "").strip()
+    skip_eval = data.get("skip_evaluation", False)
+
+    if not question_id:
+        # Fall back to current mock question's id if available, auto-initializing if needed
+        mock = session_service.get_mock_state(session_id)
+        if not mock or mock.get("status") != "in_progress":
+            mock = session_service.start_mock_interview(session_id=session_id)
+        if mock and mock.get("questions"):
+            curr_idx = mock.get("current_index", 0)
+            if curr_idx < len(mock["questions"]):
+                question_id = mock["questions"][curr_idx].get("id")
+
+    if not question_id:
+        all_q = question_service.get_questions()
+        if all_q:
+            question_id = all_q[0]["id"]
         else:
-            if msg["role"] != sanitized[-1]["role"]:
-                sanitized.append(msg)
-            else:
-                sanitized[-1] = msg
+            return jsonify({"error": "No interview questions are loaded in the question bank."}), 400
 
-    # Drop trailing user message
-    if sanitized and sanitized[-1]["role"] == "user":
-        sanitized.pop()
+    if not user_answer:
+        return jsonify({"error": "Please write your answer before continuing."}), 400
 
-    # Trim to last N pairs
-    max_items = MAX_HISTORY_PAIRS * 2
-    return sanitized[-max_items:] if len(sanitized) > max_items else sanitized
+    try:
+        evaluation = None
+        if not skip_eval:
+            try:
+                evaluation = evaluation_service.evaluate_answer(
+                    question_id=question_id,
+                    user_answer=user_answer,
+                    session_id=session_id
+                )
+            except Exception:
+                q = question_service.get_question_by_id(question_id) or {}
+                evaluation = evaluation_service._heuristic_evaluation(q, user_answer)
+
+        updated_state = session_service.record_mock_answer(
+            session_id=session_id,
+            question_id=question_id,
+            user_answer=user_answer,
+            evaluation=evaluation
+        )
+        return jsonify({
+            "session_id": session_id,
+            "evaluation": evaluation,
+            "mock_interview": updated_state
+        })
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"error": f"Submission error: {str(e)}"}), 500
 
 
-def save_turn(user_content, assistant_content):
+@app.route("/api/mock/report", methods=["POST"])
+@app.route("/api/mock/report/email", methods=["POST"])
+def export_or_email_mock_report():
     """
-    Save a completed (user, assistant) turn together.
-    Saving atomically ensures conversation_history.json never has
-    orphaned or consecutive user messages if an API call fails mid-way.
+    Generate structured report for a mock interview with optional email delivery and copy/download fallback.
+    Payload: { session_id: str, email?: str }
     """
-    if os.path.exists(HISTORY_FILE):
-        with open(HISTORY_FILE, "r") as f:
-            raw = json.load(f)
-    else:
-        raw = []
+    data = request.get_json() or {}
+    session_id = data.get("session_id") or DEFAULT_SESSION_ID
+    recipient_email = (data.get("email") or "").strip()
 
-    now = datetime.now().isoformat()
-    raw.append({
-        "role": "user",
-        "content": user_content,
-        "timestamp": now
+    mock = session_service.get_mock_state(session_id)
+    if not mock or not mock.get("submissions"):
+        return jsonify({"error": "No mock interview submissions found for this session."}), 400
+
+    report_result = email_service.send_report(
+        recipient_email=recipient_email,
+        mock_data=mock,
+        session_id=session_id
+    )
+
+    avg_score = mock.get("summary", {}).get("average_score", 0.0)
+    rank_info = compute_score_rank(avg_score)
+
+    return jsonify({
+        "success": True,
+        "session_id": session_id,
+        "score_rank": rank_info["rank"],
+        "rank_tier": rank_info["tier"],
+        "average_score": avg_score,
+        "email_sent": report_result.get("sent", False),
+        "email_message": report_result.get("message", ""),
+        "report_markdown": report_result.get("markdown", ""),
+        "report_html": report_result.get("html", "")
     })
-    raw.append({
-        "role": "assistant",
-        "content": assistant_content,
-        "timestamp": now
-    })
-
-    with open(HISTORY_FILE, "w") as f:
-        json.dump(raw, f, indent=2)
 
 
-# ── ROUTES ───────────────────────────────────────────────────
+# ── CHAT & CONVERSATION APIS (SCOPED BY SESSION_ID) ──────────
+
+GROUNDED_SYSTEM_PROMPT = """You are an expert ML & Backend interview coach. You have been provided
+with curated Reference Materials below. Use them to give technically rigorous, grounded answers.
+
+RULES:
+1. Base your explanations on the provided Reference Materials when relevant.
+2. Cite sources using [Ref N] ONLY when directly citing a technical theorem, formula, code pattern, or architectural design from the reference note. Do NOT cite for general conversational greetings or broad career advice.
+3. If the Reference Materials don't cover the topic, answer naturally using your general expertise.
+4. Be concise and technically precise.
+5. Emphasize trade-offs, edge cases, and real-world system bottlenecks.
+
+--- REFERENCE MATERIALS ---
+{context}
+--- END REFERENCE MATERIALS ---
+"""
 
 @app.route("/chat", methods=["POST"])
 def chat():
+    """
+    Streaming chat endpoint with optional RAG grounding.
+    Scopes conversation history by session_id.
+    Payload: { message: str, session_id?: str, use_rag?: bool }
+    """
     data = request.get_json()
     if not data or "message" not in data:
         return jsonify({"error": "Missing 'message' field"}), 400
@@ -127,95 +305,113 @@ def chat():
     if not user_message:
         return jsonify({"error": "Message cannot be empty"}), 400
 
-    def generate_stream():
+    session_id = data.get("session_id") or DEFAULT_SESSION_ID
+    use_rag = data.get("use_rag", True)
+
+    def generate_sse():
         full_reply = []
-        try:
-            model = genai.GenerativeModel(
-                model_name=MODEL_NAME,
-                system_instruction=SYSTEM_PROMPT
-            )
+        history = session_service.get_trimmed_history_for_llm(session_id)
 
-            history = load_history()
+        # Optionally retrieve grounded context
+        system_prompt = None
+        citations = []
+        if use_rag and not gemini_service.is_greeting(user_message):
+            grounded = rag_service.get_grounded_context(user_message, top_k=4)
+            if grounded["context"]:
+                system_prompt = GROUNDED_SYSTEM_PROMPT.format(context=grounded["context"])
+                citations = grounded["citations"]
 
-            # Build full conversation: prior history + current user message
-            contents = history + [{"role": "user", "parts": [{"text": user_message}]}]
+        # Stream chat with optional grounded prompt
+        kwargs = {"user_message": user_message, "history": history}
+        if system_prompt:
+            kwargs["system_prompt"] = system_prompt
 
-            # Stream response tokens
-            response = model.generate_content(contents, stream=True)
+        for event in gemini_service.stream_chat(**kwargs):
+            if "error" in event:
+                yield f"data: {json.dumps({'error': event['error']})}\n\n"
+            elif "chunk" in event:
+                chunk = event["chunk"]
+                full_reply.append(chunk)
+                yield f"data: {json.dumps({'chunk': chunk})}\n\n"
 
-            for chunk in response:
-                text = ""
-                try:
-                    text = chunk.text
-                except Exception:
-                    continue
+        if full_reply:
+            complete_text = "".join(full_reply)
+            session_service.add_turn(session_id, user_message, complete_text)
 
-                if text:
-                    full_reply.append(text)
-                    payload = json.dumps({"chunk": text})
-                    yield f"data: {payload}\n\n"
+        # Send citations metadata as a final event before DONE
+        if citations:
+            yield f"data: {json.dumps({'citations': citations})}\n\n"
 
-            # Save the completed turn only when we got a valid response
-            if full_reply:
-                complete_text = "".join(full_reply)
-                save_turn(user_message, complete_text)
-            else:
-                yield f"data: {json.dumps({'error': 'Gemini returned an empty response. Try rephrasing.'})}\n\n"
-
-        except Exception as e:
-            error_str = str(e)
-            print(f"Gemini API error: {error_str}")
-
-            if "api key" in error_str.lower() or "API_KEY" in error_str:
-                msg = "Invalid API key. Check your .env file."
-            elif "quota" in error_str.lower() or "429" in error_str:
-                msg = "Rate limit hit. Wait a moment and try again."
-            elif "not found" in error_str.lower() or "404" in error_str:
-                msg = f"Model '{MODEL_NAME}' not found. Check the model name in app.py."
-            else:
-                msg = f"Error: {error_str[:120]}"
-
-            yield f"data: {json.dumps({'error': msg})}\n\n"
-
-        finally:
-            # Always send [DONE] so the frontend's read loop terminates cleanly
-            yield "data: [DONE]\n\n"
+        yield "data: [DONE]\n\n"
 
     return Response(
-        stream_with_context(generate_stream()),
+        stream_with_context(generate_sse()),
         mimetype="text/event-stream",
         headers={
             "X-Accel-Buffering": "no",
-            "Cache-Control":     "no-cache",
+            "Cache-Control": "no-cache",
         }
     )
 
 
 @app.route("/history", methods=["GET"])
 def get_history():
-    if not os.path.exists(HISTORY_FILE):
-        return jsonify({"history": []})
-    with open(HISTORY_FILE, "r") as f:
-        raw = json.load(f)
-    return jsonify({"history": raw})
+    """Fetch conversation history for the given session_id (or default)."""
+    session_id = request.args.get("session_id") or DEFAULT_SESSION_ID
+    history = session_service.get_history(session_id)
+    return jsonify({"session_id": session_id, "history": history})
 
 
 @app.route("/clear", methods=["POST"])
 def clear_history():
-    if os.path.exists(HISTORY_FILE):
-        os.remove(HISTORY_FILE)
-    return jsonify({"message": "History cleared."})
+    """Clear conversation history for the given session_id."""
+    data = request.get_json() or {}
+    session_id = data.get("session_id") or request.args.get("session_id") or DEFAULT_SESSION_ID
+    session_service.clear_history(session_id)
+    return jsonify({"session_id": session_id, "message": "History cleared."})
 
 
-@app.route("/health", methods=["GET"])
-def health():
-    return jsonify({"status": "ok", "model": MODEL_NAME})
+# ── RAG / EXPLAIN APIS ────────────────────────────────────────
 
+@app.route("/api/explain", methods=["POST"])
+def explain_concept():
+    """
+    Retrieve grounded reference context for a concept query.
+    Payload: { query: str, top_k?: int }
+    Returns: { query, context, citations, retrieval_method }
+    """
+    data = request.get_json() or {}
+    query = (data.get("query") or "").strip()
+    if not query:
+        return jsonify({"error": "Missing 'query' field"}), 400
+
+    top_k = int(data.get("top_k", 5))
+    grounded = rag_service.get_grounded_context(query, top_k=top_k)
+
+    return jsonify({
+        "query": query,
+        "context": grounded["context"],
+        "citations": grounded["citations"],
+        "retrieval_method": grounded["retrieval_method"],
+    })
+
+
+@app.route("/api/rag/stats", methods=["GET"])
+def rag_stats():
+    """Return RAG index statistics."""
+    return jsonify(rag_service.get_stats())
+
+
+# ── MAIN ENTRY POINT ─────────────────────────────────────────
 
 if __name__ == "__main__":
-    print("🚀 ML Interview Prep backend starting...")
-    print(f"   Model: {MODEL_NAME}")
-    print(f"   History window: last {MAX_HISTORY_PAIRS} pairs")
-    print("   Health: http://localhost:5000/health")
+    print("🚀 ML & Backend Interview Prep backend starting...")
+    print(f"   Active model: {GEMINI_MODEL}")
+    print(f"   Active embedding: {GEMINI_EMBEDDING_MODEL}")
+    print(f"   Loaded questions: {len(question_service._questions)}")
+    rag_stats_data = rag_service.get_stats()
+    print(f"   RAG chunks: {rag_stats_data['total_chunks']} from {rag_stats_data['total_documents']} docs")
+    print(f"   Dense retrieval: {'enabled' if rag_stats_data['dense_retrieval_available'] else 'BM25 fallback'}")
+    print(f"   Health check: http://localhost:{PORT}/health")
     print()
-    app.run(debug=True, port=5000)
+    app.run(debug=DEBUG, port=PORT)
