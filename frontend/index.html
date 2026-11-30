@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>CoreCheck — Developer Interview Workspace</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -41,6 +42,14 @@
       <div class="sidebar-context hidden" id="practiceSidebarSection">
         <p class="section-label">Filters</p>
         <div class="filter-group">
+          <label for="formatSelect">Format</label>
+          <select id="formatSelect" class="filter-select">
+            <option value="">All Formats</option>
+            <option value="mcq">MCQ Quiz</option>
+            <option value="written">Written Drill</option>
+          </select>
+        </div>
+        <div class="filter-group">
           <label for="topicSelect">Topic</label>
           <select id="topicSelect" class="filter-select">
             <option value="">All Topics</option>
@@ -68,11 +77,27 @@
           <div class="mock-stage-row"><span class="stage-dot s3"></span> Stage 3 — Backend / Systems</div>
         </div>
         <button class="action-btn primary small" id="startMockBtn">▶ Start New Mock</button>
+
+        <!-- Past Mock History -->
+        <div class="mock-history-section">
+          <p class="section-label" style="margin-top: 14px;">Past Mocks</p>
+          <div class="past-mocks-list" id="pastMocksList">
+            <div class="empty-threads-note">No past mocks yet.</div>
+          </div>
+        </div>
       </div>
 
-      <!-- Contextual: Chat Prompts -->
+      <!-- Contextual: Chat Prompts & History -->
       <div class="sidebar-context hidden" id="chatSidebarSection">
-        <p class="section-label">Quick Prompts</p>
+        <div class="chat-sidebar-header">
+          <p class="section-label">Previous Chats</p>
+          <button class="action-btn outline small new-thread-sm-btn" id="sidebarNewChatBtn" title="Start a fresh chat thread">＋ New</button>
+        </div>
+        <div class="previous-chats-list" id="previousChatsList">
+          <div class="empty-threads-note">No chats yet in this session. Ask a question to begin!</div>
+        </div>
+
+        <p class="section-label" style="margin-top: 16px;">Quick Prompts</p>
         <div class="quick-prompts">
           <button class="prompt-btn" data-prompt="Explain the difference between Adam and AdamW optimizers">Adam vs AdamW</button>
           <button class="prompt-btn" data-prompt="Why is LayerNorm preferred over BatchNorm in Transformers?">LayerNorm vs BatchNorm</button>
@@ -209,6 +234,9 @@
             <h2 class="question-text" id="pqText">Loading question…</h2>
             <div class="tag-list" id="pqTags"></div>
 
+            <!-- MCQ Options Container (for MCQ questions) -->
+            <div class="mcq-options-grid hidden" id="pqMcqContainer"></div>
+
             <details class="rubric-preview">
               <summary>Rubric Guidelines</summary>
               <div class="rubric-content" id="pqRubricContent"></div>
@@ -217,11 +245,16 @@
 
           <!-- Answer area -->
           <div class="practice-answer-box">
-            <label for="practiceUserAnswer" class="field-label">Your Answer</label>
+            <div class="answer-box-header">
+              <label for="practiceUserAnswer" class="field-label" id="pqAnswerLabel">Your Answer</label>
+              <button id="practiceMicBtn" class="mic-btn-sm" type="button" title="Speak your answer with voice">
+                <span class="mic-icon-sm">🎙️</span> <span class="mic-sm-label">Voice Input</span>
+              </button>
+            </div>
             <textarea
               id="practiceUserAnswer"
               class="code-textarea"
-              placeholder="Write your answer here — cover the core concept, trade-offs, and when you'd use it in production…"
+              placeholder="Write or speak your answer here — cover the core concept, trade-offs, and when you'd use it in production…"
               rows="6"
             ></textarea>
 
@@ -230,6 +263,7 @@
               <button class="action-btn secondary" id="pqNextBtn">Next →</button>
               <button class="action-btn outline" id="pqToggleReferencesBtn">References</button>
               <button class="action-btn outline" id="pqToggleAnswerBtn">Ideal Answer</button>
+              <button class="action-btn outline hidden" id="pqSkipReviewedBtn" title="Accept model answer and mark 0/10 without writing">Mark Reviewed (0/10)</button>
               <button class="action-btn primary" id="pqEvaluateBtn">Evaluate</button>
             </div>
           </div>
@@ -368,7 +402,12 @@
             </div>
 
             <div class="practice-answer-box">
-              <label for="mockAnswerInput" class="field-label">Your Answer</label>
+              <div class="answer-box-header">
+                <label for="mockAnswerInput" class="field-label">Your Answer</label>
+                <button id="mockMicBtn" class="mic-btn-sm" type="button" title="Speak your answer with voice">
+                  <span class="mic-icon-sm">🎙️</span> <span class="mic-sm-label">Voice Input</span>
+                </button>
+              </div>
               <textarea
                 id="mockAnswerInput"
                 class="code-textarea"
@@ -418,6 +457,19 @@
             <button class="action-btn secondary" id="mockRestartBtn">Start Another Mock</button>
           </div>
 
+          <!-- Past Mock Replay Panel -->
+          <div class="mock-replay-card hidden" id="mockReplayPanel">
+            <div class="mock-replay-header">
+              <div>
+                <h3 id="mockReplayTitle">Past Interview</h3>
+                <span class="mock-replay-meta" id="mockReplayMeta"></span>
+              </div>
+              <button class="action-btn outline small" id="mockReplayBackBtn">← Back</button>
+            </div>
+            <div class="mock-replay-score-row" id="mockReplayScoreRow"></div>
+            <div class="mock-replay-submissions" id="mockReplaySubmissions"></div>
+          </div>
+
         </div>
       </section>
 
@@ -426,25 +478,40 @@
         <div class="chat-inner">
           <div class="chat-header-bar">
             <div class="chat-header-meta">
-              <span class="chat-header-title">Technical Coach Discussion</span>
-              <span class="chat-header-sub">Grounding with knowledge base references & live feedback</span>
+              <span class="chat-header-title">AI Technical Coach</span>
+              <span class="chat-header-sub">Simple conceptual walkthroughs, formulas & progressive depth</span>
             </div>
-            <button class="action-btn outline small" id="newChatBtn" title="Start a fresh chat thread">＋ New Chat</button>
+            <div class="chat-header-actions">
+              <button class="voice-toggle-btn" id="voiceToggleBtn" type="button" title="Toggle automatic voice playback">
+                <span id="voiceToggleIcon" class="voice-toggle-icon">🔇</span>
+                <span id="voiceToggleLabel" class="voice-toggle-label">Voice Reply: Off</span>
+              </button>
+              <button class="action-btn outline small" id="newChatBtn" title="Start a fresh chat thread">＋ New Chat</button>
+            </div>
           </div>
 
           <div class="messages" id="messages">
             <div class="message bot-message">
               <div class="message-content">
                 Hey! I'm your CoreCheck AI Coach.<br><br>
-                Ask me anything: <em>"Explain FlashAttention"</em>, <em>"How does KV cache scaling work?"</em>, or <em>"What should I study next?"</em>
+                Ask me any question in simple terms, or tap <strong>🎙️</strong> to speak your query. You can ask: <em>"Explain FlashAttention in simple words"</em>, <em>"How does Adam optimizer work?"</em>, or <em>"What should I study next?"</em>
               </div>
             </div>
           </div>
 
+          <div class="voice-status-bar hidden" id="voiceStatusBar">
+            <div class="voice-status-pulse"></div>
+            <span id="voiceStatusText" class="voice-status-text">Listening... Speak now</span>
+            <button id="voiceCancelBtn" class="voice-cancel-btn" type="button" title="Stop listening">✕ Cancel</button>
+          </div>
+
           <div class="input-area">
+            <button id="voiceRecordBtn" class="mic-record-btn" type="button" title="Voice Recorder: Speak your query" aria-label="Record voice">
+              <span id="micIcon" class="mic-icon">🎙️</span>
+            </button>
             <textarea
               id="userInput"
-              placeholder="Ask a technical question…"
+              placeholder="Ask a question or click 🎙️ to speak…"
               rows="1"
             ></textarea>
             <button id="sendBtn">Send</button>
@@ -456,6 +523,8 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
   <script src="script.js"></script>
 </body>
 </html>
