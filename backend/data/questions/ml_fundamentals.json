@@ -219,5 +219,36 @@
       "ref_ml_fundamentals"
     ],
     "ideal_answer": "1) Mathematical Definitions: Precision is `TP / (TP + FP)` — the proportion of positive identifications that were correct. Recall is `TP / (TP + FN)` — the proportion of actual positives that were correctly identified. 2) Real-World Priorities: Prioritize Recall when missing a positive is catastrophic (e.g., detecting malignant tumors or credit card fraud) — you'd rather review a few false alarms than miss a true illness. Prioritize Precision when false alarms cause serious harm or disruption (e.g., automated spam filtering or customer account bans) — you must be certain a flagged email is truly spam so real client emails are never lost. 3) F1-Score: The harmonic mean of precision and recall. It penalizes severe imbalances: if recall is 100% but precision is 10%, arithmetic mean is 55% but F1 is only 18.2%, providing an honest metric for imbalanced evaluation."
+  },
+  {
+    "id": "ml-fund-staff-01",
+    "topic": "ML Fundamentals",
+    "subtopic": "Large Scale Optimization & Gradient Variance",
+    "difficulty": "Staff",
+    "tags": [
+      "large-batch-training",
+      "optimization",
+      "lamb-optimizer",
+      "gradient-variance",
+      "distributed-ml"
+    ],
+    "question": "When training deep neural networks with extreme global batch sizes (e.g., 32,768 to 65,536 samples distributed across a cluster), simple linear learning rate scaling breaks down and triggers training divergence or catastrophic generalization degradation. Explain the mathematical root causes (gradient variance saturation versus Hessian curvature/spectral radius), and explain how Layer-wise Adaptive Moments (LAMB) and gradient clipping resolve this.",
+    "rubric": {
+      "key_concepts": [
+        "Linear Scaling Rule (Goyal et al.): learning rate increases proportionally to batch size (eta = k * B); holds only when stochastic gradient variance dominates the curvature term in the loss landscape",
+        "Gradient Variance Saturation: Beyond the 'critical batch size' (McCandlish et al.), variance of mini-batch gradient estimates asymptotically approaches zero. Increasing batch size further yields diminishing returns in signal-to-noise ratio while increasing per-step step-length excessively",
+        "Hessian Curvature & Spectral Radius: Large steps along high-curvature eigenvectors violate second-order Lipschitz continuity, causing loss explosion or getting trapped in sharp, poorly-generalizing minima",
+        "LAMB Optimizer (You et al.): Computes adaptive per-layer trust ratios: `r_t = phi(||w_t|| / ||u_t||)` where `u_t` is the Adam update with weight decay. This decouples learning rate scaling across individual transformer layers, preventing upper layer exploding updates while preserving lower layer progress"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Warmup schedules: Gradual linear warmup for the first 5-10% of training steps stabilizes initial stochastic dynamics before full batch scaling takes effect",
+        "LAMB vs LARS: LARS applies to pure SGD for ConvNets; LAMB handles adaptive moment estimates (Adam) required for Attention/Transformers"
+      ],
+      "minimum_passing_score": 7
+    },
+    "reference_doc_ids": [
+      "ref_ml_optimization_fundamentals"
+    ],
+    "ideal_answer": "1) Failure of Linear Scaling: Goyal's linear learning rate scaling `eta = k * B` assumes the mini-batch gradient variance scales as `1/B`. Beyond the critical batch size (where noise variance is already negligible), increasing learning rate causes updates along steep directions of the Hessian to exceed `2 / lambda_max`, violating the descent lemma and causing divergence. 2) Sharp Minima: Huge batch sizes degrade generalization because they lack stochastic noise to escape sharp local minima. 3) LAMB Solution: LAMB applies layer-wise normalization. For each layer `l`, it computes update `u_t = m_t / (sqrt(v_t) + eps) + lambda * w_t`, and scales the update by the trust ratio `r_l = ||w_t^(l)|| / ||u_t^(l)||`. This ensures that even under massive 64k batches, no individual layer takes disproportionately large steps relative to its parameter norm, allowing BERT/LLM training to scale efficiently across thousands of GPUs without divergence."
   }
 ]

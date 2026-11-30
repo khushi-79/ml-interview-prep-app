@@ -291,5 +291,37 @@
       "ref_llm_inference_and_rag"
     ],
     "ideal_answer": "1) LLM-as-a-Judge: Automated evaluation that replaces expensive, slow human review by using an advanced model prompted with clear rubrics and few-shot examples to grade candidate answers. 2) RAG Triad: Context Relevance checks if retrieval retrieved signal vs noise; Faithfulness/Groundedness checks if every claim in the answer is verified by the retrieved context (preventing hallucination); Answer Relevance verifies the answer actually answers the user's prompt. 3) Mitigating Bias: Evaluator models exhibit position bias (preferring candidate A over B), verbosity bias (favoring long-winded answers), and self-enhancement bias. Mitigate by running pairwise comparisons with randomized order (swapping A and B and checking consistency), normalizing length penalties, and grounding the judge with deterministic rubrics and Likert score criteria."
+  },
+  {
+    "id": "llm-staff-01",
+    "topic": "LLMs / RAG / Agents",
+    "subtopic": "Inference Optimization & Attention Kernels",
+    "difficulty": "Staff",
+    "tags": [
+      "flash-attention",
+      "paged-attention",
+      "vllm",
+      "kv-cache",
+      "gpu-memory-hierarchy",
+      "sram-vs-hbm"
+    ],
+    "question": "How do FlashAttention (IO-awareness) and PagedAttention (vLLM) fundamentally redesign GPU memory access patterns during LLM prefill and generation? Explain how GPU SRAM versus HBM bandwidth dictates these optimizations, and calculate the KV cache memory footprint for a 70B parameter model with 8k context under multi-head versus grouped-query attention.",
+    "rubric": {
+      "key_concepts": [
+        "Memory Bandwidth Bottleneck: Standard self-attention requires writing and reading the full `N x N` attention matrix to/from high-bandwidth memory (HBM) multiple times, making attention memory-bound rather than compute-bound",
+        "FlashAttention IO-Awareness (Dao et al.): Tiles the Q, K, and V matrices into blocks that fit entirely inside fast on-chip GPU SRAM (~192KB per SM). Uses online softmax normalization to compute attention in a single fused kernel without materializing the `N x N` intermediate matrix in HBM, reducing memory reads/writes from O(N^2) to O(N)",
+        "PagedAttention (Kwon et al. / vLLM): Eliminates external and internal GPU memory fragmentation caused by dynamic sequence lengths by managing the KV cache in virtual memory pages (like an OS page table) instead of contiguous physical memory allocations, increasing GPU batching capacity by 2x-4x",
+        "KV Cache Calculations: Per token memory = `2 * 2 bytes * num_layers * hidden_size * (num_kv_heads / num_q_heads)`. Under MHA (64 heads), 70B model requires ~1.28GB per request for 8k tokens; GQA (8 KV heads, 8:1 ratio) reduces this 8-fold to ~160MB per request, unlocking dramatically higher serving throughput"
+      ],
+      "trade_offs_and_edge_cases": [
+        "FlashAttention-2 & FlashAttention-3 improvements: Warps specialization and FP8 low-precision tensor core utilization on Hopper/Blackwell architectures",
+        "Chunked prefill: Interleaving long prompt prefills with token generation steps to prevent prefill latency spikes from starving running generation streams"
+      ],
+      "minimum_passing_score": 7
+    },
+    "reference_doc_ids": [
+      "ref_llm_inference_and_rag"
+    ],
+    "ideal_answer": "1) GPU Memory Hierarchy & FlashAttention: GPU HBM (80GB on A100) has high latency and 2TB/s bandwidth, while on-chip SRAM has ultra-fast 19TB/s bandwidth but tiny capacity (192KB/SM). Standard attention computes S = Q*K^T, writes S to HBM, reads S to compute P = softmax(S), writes P to HBM, then reads P to compute O = P*V. FlashAttention tiles Q, K, and V into small blocks that fit in SRAM, and uses online softmax (keeping running maximums and normalization sums) to compute the final output directly in SRAM, reducing HBM reads/writes from O(N^2) to O(N). 2) PagedAttention: Dynamic sequence lengths cause up to 60-80% memory waste due to internal fragmentation (pre-allocating contiguous memory for max context). PagedAttention breaks KV caches into fixed-size physical blocks (e.g. 16 tokens) mapped via virtual page tables, achieving near-zero memory waste and enabling copy-on-write branching for parallel sampling. 3) Memory Calculations: For a 70B model (80 layers, d=8192, FP16 2 bytes): Under MHA (64 heads), each token stores 2 * 2 * 80 * 8192 = 2.62MB per 1k tokens, meaning 8k context requires ~21GB/token batch across TP. With GQA (8 KV heads, 8x reduction), this drops to ~2.6GB, enabling 8x larger concurrent batch sizes."
   }
 ]

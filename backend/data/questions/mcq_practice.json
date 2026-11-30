@@ -1,0 +1,284 @@
+[
+  {
+    "id": "mcq-ml-01",
+    "type": "mcq",
+    "topic": "Machine Learning Fundamentals",
+    "subtopic": "Optimization & Regularization",
+    "difficulty": "Mid",
+    "tags": ["optimizers", "adam", "adamw", "weight-decay"],
+    "question": "Why does AdamW decouple weight decay from the gradient update step, unlike traditional Adam with L2 regularization?",
+    "options": [
+      "A) L2 regularization increases memory allocation in GPU tensor cores by a factor of 2x.",
+      "B) In standard Adam, weights with large historical gradients receive less effective weight decay than weights with small gradients, distorting regularization.",
+      "C) Decoupled weight decay eliminates the need for computing first-order momentum vectors ($m_t$).",
+      "D) Decoupled weight decay guarantees convergence to the global optimum for non-convex loss functions."
+    ],
+    "correct_answer": "B",
+    "explanation": "In classic Adam, L2 penalty is added directly to the gradient $g_t \\leftarrow g_t + \\lambda \\theta_t$, which then gets divided by $\\sqrt{v_t} + \\epsilon$. As a result, weights that frequently experience large gradients receive proportionally less weight decay, whereas weights with sparse gradients receive much higher decay. AdamW fixes this by applying weight decay directly to the parameter update: $\\theta_{t+1} = \\theta_t - \\eta \\frac{m_t}{\\sqrt{v_t} + \\epsilon} - \\eta \\lambda \\theta_t$.",
+    "rubric": {
+      "key_concepts": [
+        "AdamW decouples weight decay directly from gradient moments",
+        "Standard Adam divides L2 gradient penalty by second moment scaling factor"
+      ],
+      "trade_offs_and_edge_cases": [
+        "L2 regularization and weight decay are identical in standard SGD, but diverge in adaptive optimizers"
+      ],
+      "minimum_passing_score": 7
+    },
+    "ideal_answer": "Option B is correct. In standard Adam, L2 regularization is added directly to the gradient vector $g_t$, which is subsequently scaled by $1/(\\sqrt{v_t}+\\epsilon)$. Consequently, parameters with large historical gradient magnitudes receive less decay. AdamW restores true weight decay by penalizing weights independently of gradient moments."
+  },
+  {
+    "id": "mcq-ml-02",
+    "type": "mcq",
+    "topic": "Machine Learning Fundamentals",
+    "subtopic": "Loss Functions & Calibration",
+    "difficulty": "Basic",
+    "tags": ["loss-functions", "cross-entropy", "classification"],
+    "question": "For a multi-class classification problem with mutually exclusive classes, which loss function and output activation combination yields well-calibrated probabilistic output distributions?",
+    "options": [
+      "A) Sigmoid activation with Mean Squared Error (MSE)",
+      "B) Softmax activation with Categorical Cross-Entropy Loss",
+      "C) ReLU activation with Hinge Loss",
+      "D) Tanh activation with Binary Cross-Entropy Loss"
+    ],
+    "correct_answer": "B",
+    "explanation": "Softmax normalizes raw model logits into a valid probability simplex (summing to 1.0), and Categorical Cross-Entropy computes the negative log-likelihood of the true class. This pair provides monotonic gradient updates that prevent vanishing gradients during early training and yields mathematically calibrated class probabilities.",
+    "rubric": {
+      "key_concepts": [
+        "Softmax maps logits to normalized probability distribution",
+        "Categorical cross-entropy maximizes likelihood of ground truth class"
+      ],
+      "trade_offs_and_edge_cases": [
+        "MSE on sigmoid/softmax suffers from plateaus and vanishing gradient updates when predictions are confident and wrong"
+      ],
+      "minimum_passing_score": 7
+    },
+    "ideal_answer": "Option B is correct. Softmax ensures outputs sum to 1 over all classes, and categorical cross-entropy minimizes the negative log-likelihood $-\\sum y_i \\log(\\hat{y}_i)$."
+  },
+  {
+    "id": "mcq-dl-01",
+    "type": "mcq",
+    "topic": "Deep Learning, NLP & Computer Vision",
+    "subtopic": "Transformer Attention Architectures",
+    "difficulty": "Senior",
+    "tags": ["transformers", "attention", "kv-cache", "gqa"],
+    "question": "What is the primary memory and throughput advantage of Grouped-Query Attention (GQA) over standard Multi-Head Attention (MHA) during autoregressive LLM decoding?",
+    "options": [
+      "A) GQA compresses the Key and Value projection matrices down to 1-bit integers.",
+      "B) GQA shares Key and Value heads across groups of Query heads, reducing KV cache HBM memory footprint and memory bandwidth bottlenecks.",
+      "C) GQA removes the need for rotary position embeddings (RoPE).",
+      "D) GQA computes full multi-head cross-entropy in parallel without a causal mask."
+    ],
+    "correct_answer": "B",
+    "explanation": "During LLM autoregressive decoding, generation is strictly memory-bandwidth bound (loading KV cache from high-bandwidth memory for every single token). Standard MHA maintains separate K and V heads for every Q head ($H$ pairs). GQA groups $H$ query heads into $G$ groups (e.g. 8 Q heads per KV head), reducing KV cache memory bandwidth and storage by $H/G$ with almost no drop in model generation quality.",
+    "rubric": {
+      "key_concepts": [
+        "Decoding phase is memory-bandwidth bound by loading KV cache from HBM",
+        "GQA shares K and V heads across groups of Q heads (e.g., 4:1 or 8:1 ratio)"
+      ],
+      "trade_offs_and_edge_cases": [
+        "MQA (1 KV head) gives maximum memory reduction but minor quality loss; GQA strikes the optimal trade-off adopted in Llama 3, Mistral, and Gemini"
+      ],
+      "minimum_passing_score": 8
+    },
+    "ideal_answer": "Option B is correct. GQA reduces KV cache memory reads from HBM by sharing single K and V projections across groups of Query heads, mitigating the memory-bandwidth bottleneck in token generation."
+  },
+  {
+    "id": "mcq-dl-02",
+    "type": "mcq",
+    "topic": "Deep Learning, NLP & Computer Vision",
+    "subtopic": "Layer Normalization vs Batch Normalization",
+    "difficulty": "Mid",
+    "tags": ["normalization", "layernorm", "transformers"],
+    "question": "Why is LayerNorm (or RMSNorm) universally favored over BatchNorm in Transformer architectures?",
+    "options": [
+      "A) BatchNorm requires calculating gradients using second-order Hessian matrices.",
+      "B) BatchNorm dependencies across the batch dimension break down when sequence lengths vary and fail with dynamic batch sizes or single-token streaming generation.",
+      "C) LayerNorm increases the model parameter count by 50% compared to BatchNorm.",
+      "D) LayerNorm completely eliminates the vanishing gradient problem in backpropagation."
+    ],
+    "correct_answer": "B",
+    "explanation": "BatchNorm normalizes across batch samples for each feature dimension. In NLP/Transformers, input sequences have variable lengths and inference often runs with batch size 1 (streaming). BatchNorm stats computed over batch elements cause inter-sample dependencies and discrepancy between train and test. LayerNorm normalizes across feature dimensions independently for each token, making it invariant to batch size.",
+    "rubric": {
+      "key_concepts": [
+        "LayerNorm computes mean and variance across the hidden channel dimension per token",
+        "BatchNorm relies on batch statistics which fail with dynamic sequence padding and batch size 1 streaming"
+      ],
+      "trade_offs_and_edge_cases": [
+        "RMSNorm further optimizes LayerNorm by omitting the mean calculation, reducing computational overhead without loss in performance"
+      ],
+      "minimum_passing_score": 7
+    },
+    "ideal_answer": "Option B is correct. BatchNorm normalizes across the batch dimension, which fails with variable-length sequences and single-sequence streaming inference. LayerNorm operates along the channel dimension for each individual token independently."
+  },
+  {
+    "id": "mcq-rag-01",
+    "type": "mcq",
+    "topic": "LLMs, RAG & Agentic Systems",
+    "subtopic": "Retrieval Augmented Generation",
+    "difficulty": "Senior",
+    "tags": ["rag", "hybrid-search", "bm25", "embeddings"],
+    "question": "In a production enterprise RAG pipeline, why is Hybrid Search (combining BM25 lexical search with dense vector similarity) superior to pure dense vector retrieval?",
+    "options": [
+      "A) BM25 uses neural network cross-encoders to eliminate vector quantization errors.",
+      "B) Dense embeddings often fail to match exact entity identifiers, part numbers, SKU codes, and rare technical keywords that BM25 handles flawlessly.",
+      "C) Hybrid search reduces vector database disk storage requirements by 75%.",
+      "D) Dense retrieval cannot be executed on GPUs."
+    ],
+    "correct_answer": "B",
+    "explanation": "Dense embeddings compress semantic concepts into vector space, capturing synonyms and high-level themes, but they suffer when queries contain exact alphanumeric strings (error codes, part numbers, SKUs, drug names). BM25 handles exact keyword token matches with inverted indexes. Reciprocal Rank Fusion (RRF) of dense + sparse search provides both semantic understanding and exact keyword precision.",
+    "rubric": {
+      "key_concepts": [
+        "Sparse retrieval (BM25) excels at exact keyword and token matches",
+        "Dense retrieval excels at semantic similarity and paraphrasing",
+        "Hybrid fusion combines the strengths of both"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Need for rank fusion algorithms (RRF) and slightly higher indexing overhead"
+      ],
+      "minimum_passing_score": 8
+    },
+    "ideal_answer": "Option B is correct. Dense vectors capture broad conceptual semantics but struggle with specific keywords, codes, and acronyms. BM25 catches exact keyword matches, making hybrid search robust across all query types."
+  },
+  {
+    "id": "mcq-rag-02",
+    "type": "mcq",
+    "topic": "LLMs, RAG & Agentic Systems",
+    "subtopic": "LLM Inference & Generation",
+    "difficulty": "Mid",
+    "tags": ["decoding", "sampling", "temperature", "top-p"],
+    "question": "When configuring LLM decoding parameters, what does Top-p (Nucleus) sampling do?",
+    "options": [
+      "A) It selects only the top $p$ percent of tokens by raw token ID in the vocabulary table.",
+      "B) It dynamically limits candidate tokens to the smallest subset whose cumulative probability reaches threshold $p$.",
+      "C) It sets the model's temperature parameter inversely proportional to the prompt length.",
+      "D) It penalizes repetitive tokens by subtracting $p$ from their unnormalized logits."
+    ],
+    "correct_answer": "B",
+    "explanation": "In nucleus sampling (Top-p), candidate tokens are sorted in descending order of probability. The sampler cuts off the tail as soon as the cumulative sum of probabilities exceeds $p$ (e.g. 0.9). When the model is very confident, the nucleus is tiny (1 or 2 tokens); when uncertain, the nucleus expands, preventing low-probability gibberish tail tokens from being sampled.",
+    "rubric": {
+      "key_concepts": [
+        "Top-p filters the vocabulary to cumulative probability mass $p$",
+        "Dynamic pool size adapts to model confidence compared to static Top-k"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Combined with temperature for calibration"
+      ],
+      "minimum_passing_score": 7
+    },
+    "ideal_answer": "Option B is correct. Nucleus (Top-p) sampling dynamically samples from the smallest set of tokens whose summed probability mass equals or exceeds $p$."
+  },
+  {
+    "id": "mcq-backend-01",
+    "type": "mcq",
+    "topic": "Backend, APIs & Data Systems",
+    "subtopic": "Distributed Messaging & Streaming",
+    "difficulty": "Senior",
+    "tags": ["kafka", "messaging", "idempotency"],
+    "question": "In an event-driven architecture using Apache Kafka, what consumer strategy ensures exactly-once business processing semantics even when consumers crash and re-read messages?",
+    "options": [
+      "A) Disabling consumer offset commits completely.",
+      "B) Using an idempotency key (e.g., event UUID) checked in a distributed database or transaction before state mutations.",
+      "C) Setting producer `acks=0` so failed messages are never retransmitted.",
+      "D) Using HTTP GET webhooks to stream partition topics."
+    ],
+    "correct_answer": "B",
+    "explanation": "Kafka natively provides at-least-once delivery to consumers by default. If a consumer crashes after applying a database write but before committing its partition offset, the rebalancing consumer will re-read the message. To guarantee exactly-once processing at the application layer, the consumer must process messages idempotently: using an idempotency key stored with unique constraint or atomic Redis/DB transaction.",
+    "rubric": {
+      "key_concepts": [
+        "Kafka default delivery is at-least-once",
+        "Idempotency keys or transactional deduplication tables guarantee exactly-once business side-effects"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Distributed lock overhead and deduplication cache TTL expirations"
+      ],
+      "minimum_passing_score": 8
+    },
+    "ideal_answer": "Option B is correct. Because distributed message brokers cannot prevent consumer crashes between state mutation and offset commit, consumer idempotency keys (deduplication tables or conditional upserts) are mandatory for exactly-once processing."
+  },
+  {
+    "id": "mcq-backend-02",
+    "type": "mcq",
+    "topic": "Backend, APIs & Data Systems",
+    "subtopic": "Distributed Caching & Concurrency",
+    "difficulty": "Senior",
+    "tags": ["redis", "cache-stampede", "caching"],
+    "question": "What is the Cache Stampede (or Thundering Herd) problem, and what is an effective architectural mitigation?",
+    "options": [
+      "A) When Redis runs out of memory and dumps all keys to disk, mitigated by adding more RAM.",
+      "B) When a hot cached key expires and hundreds of concurrent worker requests simultaneously miss cache and bombard the primary database, mitigated by mutual exclusion locks (mutex) or probabilistic early expiration (XFetch).",
+      "C) When network sockets exceed 65,535 connections, mitigated by upgrading to HTTP/2.",
+      "D) When database read replicas diverge in replication lag, mitigated by synchronous multi-master writes."
+    ],
+    "correct_answer": "B",
+    "explanation": "Cache stampede happens when a high-traffic key expires: every worker thread encounters a cache miss and attempts to query the database and recompute the value in parallel, saturating database CPU and connection pools. Mitigations include mutex locking (only one worker recomputes while others wait/serve stale) or probabilistic early recomputation (e.g. XFetch algorithm) before actual expiration.",
+    "rubric": {
+      "key_concepts": [
+        "Cache stampede causes massive concurrent DB query spikes upon hot key expiration",
+        "Mitigated by distributed mutex locking or probabilistic early background refresh (XFetch)"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Serving stale data during background regeneration vs blocking clients on cache miss"
+      ],
+      "minimum_passing_score": 8
+    },
+    "ideal_answer": "Option B is correct. Cache stampede occurs when hot cache keys expire and concurrent requests overwhelm backend databases. Mitigations include distributed mutex locks or probabilistic early background refresh."
+  },
+  {
+    "id": "mcq-sys-01",
+    "type": "mcq",
+    "topic": "System Design & MLOps",
+    "subtopic": "Model Serving & Dynamic Batching",
+    "difficulty": "Senior",
+    "tags": ["triton", "dynamic-batching", "inference", "throughput"],
+    "question": "Why is Dynamic Batching critical in dedicated model inference servers (such as Triton or TorchServe)?",
+    "options": [
+      "A) It converts FP32 weights into binary 1-bit weights on the fly.",
+      "B) It combines independent asynchronous incoming client requests into a single tensor batch up to a max latency timeout, maximizing GPU tensor core utilization.",
+      "C) It replaces gRPC networking with raw shared memory across cluster nodes.",
+      "D) It ensures all incoming requests are served in strictly zero milliseconds."
+    ],
+    "correct_answer": "B",
+    "explanation": "GPU architectures achieve peak compute efficiency when matrices are large. Individual incoming client requests arrive asynchronously at small batch size (batch=1), which leaves GPU tensor cores drastically underutilized (compute starvation). Dynamic batching collects incoming requests in a micro-queue up to a configurable batch size or max latency budget (e.g. 5ms), running a single batched matrix multiplication that multiplies throughput several-fold.",
+    "rubric": {
+      "key_concepts": [
+        "GPUs require large batch matrix multiplications for tensor core saturation",
+        "Dynamic batching micro-batches asynchronous client requests within a bounded latency window"
+      ],
+      "trade_offs_and_edge_cases": [
+        "P99 latency trade-off: slight delay added to first request in the queue to await batch saturation"
+      ],
+      "minimum_passing_score": 8
+    },
+    "ideal_answer": "Option B is correct. Dynamic batching groups independent incoming requests arriving within a brief latency window into a batched inference call, drastically improving GPU throughput and compute saturation."
+  },
+  {
+    "id": "mcq-sys-02",
+    "type": "mcq",
+    "topic": "System Design & MLOps",
+    "subtopic": "Model Quantization & Precision",
+    "difficulty": "Mid",
+    "tags": ["quantization", "fp16", "int8", "memory"],
+    "question": "When quantizing a 7B parameter LLM from 16-bit floating point (FP16/BF16) to 8-bit integer (INT8), what is the expected approximate GPU memory reduction for model weights alone?",
+    "options": [
+      "A) 10%",
+      "B) 25%",
+      "C) ~50% (from ~14 GB down to ~7 GB)",
+      "D) 90% (from ~14 GB down to ~1.4 GB)"
+    ],
+    "correct_answer": "C",
+    "explanation": "In 16-bit precision (FP16 or BF16), each parameter requires 2 bytes of storage. A 7B model takes $7 \\times 10^9 \\times 2 \\approx 14 \\text{ GB}$. Quantizing to 8-bit integers (INT8) reduces each weight to 1 byte, cutting weight storage in half to approximately 7 GB. This allows running a 7B parameter model on a single consumer GPU with 8-12 GB VRAM.",
+    "rubric": {
+      "key_concepts": [
+        "FP16 requires 2 bytes per parameter (7B = ~14 GB)",
+        "INT8 requires 1 byte per parameter (7B = ~7 GB)",
+        "50% reduction in weight storage"
+      ],
+      "trade_offs_and_edge_cases": [
+        "Activation memory and KV cache memory must also be accounted for beyond static weight memory"
+      ],
+      "minimum_passing_score": 7
+    },
+    "ideal_answer": "Option C is correct. Each FP16 weight is 2 bytes (7B ~ 14 GB), while INT8 is 1 byte per weight (7B ~ 7 GB), achieving an approximate 50% memory reduction."
+  }
+]
