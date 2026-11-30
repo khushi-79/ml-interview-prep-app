@@ -16,7 +16,18 @@ class QuestionService:
         self.questions_dir = Path(questions_dir) if questions_dir else QUESTIONS_DIR
         self._questions: List[Dict[str, Any]] = []
         self._questions_by_id: Dict[str, Dict[str, Any]] = {}
+        self._loaded_file_count = 0
+        self._last_mtime = 0.0
         self.load_questions()
+
+    def _check_and_reload_if_needed(self) -> None:
+        """Auto-detect if questions directory has new or modified files."""
+        if not self.questions_dir.exists():
+            return
+        json_files = list(self.questions_dir.glob("*.json"))
+        current_mtime = max((f.stat().st_mtime for f in json_files), default=0.0)
+        if len(json_files) != self._loaded_file_count or current_mtime > self._last_mtime:
+            self.load_questions()
 
     def load_questions(self) -> None:
         """Load all question JSON files from the questions directory."""
@@ -28,6 +39,9 @@ class QuestionService:
             return
 
         json_files = sorted(self.questions_dir.glob("*.json"))
+        self._loaded_file_count = len(json_files)
+        self._last_mtime = max((f.stat().st_mtime for f in json_files), default=0.0)
+
         for file_path in json_files:
             try:
                 with open(file_path, "r", encoding="utf-8") as f:
@@ -38,7 +52,7 @@ class QuestionService:
             except Exception as e:
                 print(f"Error loading questions from {file_path}: {e}")
 
-        print(f"Loaded {len(self._questions)} questions across {len(self.get_topics())} topics.")
+        print(f"Loaded {len(self._questions)} questions across {len(self.get_topics(check_reload=False))} topics.")
 
     def _validate_and_index_question(self, q: Dict[str, Any], source_file: str) -> None:
         """Validate required fields and index question."""
@@ -60,10 +74,20 @@ class QuestionService:
         self._questions.append(q)
         self._questions_by_id[q["id"]] = q
 
-    def get_topics(self) -> List[Dict[str, Any]]:
-        """Return distinct topics with subtopics and counts."""
+    def get_topics(self, format_type: Optional[str] = None, check_reload: bool = True) -> List[Dict[str, Any]]:
+        """Return distinct topics with subtopics and counts, optionally filtered by format_type."""
+        if check_reload:
+            self._check_and_reload_if_needed()
+
         topic_map: Dict[str, Dict[str, Any]] = {}
         for q in self._questions:
+            if format_type:
+                q_type = q.get("type", "written")
+                if format_type.lower() == "mcq" and q_type != "mcq":
+                    continue
+                if format_type.lower() == "written" and q_type == "mcq":
+                    continue
+
             topic = q.get("topic", "General")
             subtopic = q.get("subtopic", "General")
 
@@ -96,9 +120,11 @@ class QuestionService:
         difficulty: Optional[str] = None,
         tag: Optional[str] = None,
         search: Optional[str] = None,
+        format_type: Optional[str] = None,
         include_answers: bool = False
     ) -> List[Dict[str, Any]]:
-        """Filter questions based on query parameters."""
+        """Filter questions based on query parameters including format (mcq vs written)."""
+        self._check_and_reload_if_needed()
         results = []
         search_lower = search.lower().strip() if search else None
 
@@ -111,6 +137,12 @@ class QuestionService:
                 continue
             if tag and tag.lower() not in [t.lower() for t in q.get("tags", [])]:
                 continue
+            if format_type:
+                q_type = q.get("type", "written")
+                if format_type.lower() == "mcq" and q_type != "mcq":
+                    continue
+                if format_type.lower() == "written" and q_type == "mcq":
+                    continue
             if search_lower:
                 text_to_search = f"{q.get('question', '')} {q.get('subtopic', '')} {' '.join(q.get('tags', []))}".lower()
                 if search_lower not in text_to_search:
@@ -172,10 +204,22 @@ class QuestionService:
 
         selected: List[Dict[str, Any]] = []
 
+        def is_fund(t: str) -> bool:
+            tl = t.lower()
+            return "ml fundamental" in tl or "deep learning" in tl or "cv" in tl or "nlp" in tl
+
+        def is_llm(t: str) -> bool:
+            tl = t.lower()
+            return "llm" in tl or "rag" in tl or "agent" in tl or "transformer" in tl or "attention" in tl
+
+        def is_sys(t: str) -> bool:
+            tl = t.lower()
+            return "backend" in tl or "system" in tl or "api" in tl or "mlops" in tl
+
         # Categorize candidates
-        fund_pool = [q for q in base_pool if q.get("topic") in ("ML Fundamentals", "Deep Learning / CV / NLP")]
-        llm_pool = [q for q in base_pool if q.get("topic") == "LLMs / RAG / Agents"]
-        sys_pool = [q for q in base_pool if q.get("topic") in ("Backend, APIs & Data Systems", "System Design & MLOps")]
+        fund_pool = [q for q in base_pool if is_fund(q.get("topic", ""))]
+        llm_pool = [q for q in base_pool if is_llm(q.get("topic", ""))]
+        sys_pool = [q for q in base_pool if is_sys(q.get("topic", ""))]
 
         # Stage 1: Fundamentals / Theory
         if fund_pool:

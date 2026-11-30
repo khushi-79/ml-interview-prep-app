@@ -1,6 +1,6 @@
 """
 Session management service: scopes chat conversation history
-and mock interview states by session_id.
+and mock interview states by session_id using SQLite database storage.
 """
 
 import json
@@ -11,92 +11,146 @@ from typing import Dict, List, Optional, Any
 from pathlib import Path
 
 from config import SESSIONS_DIR, DEFAULT_SESSION_ID, MAX_HISTORY_PAIRS
+from services.db_service import DatabaseService
 
 
 class SessionService:
     def __init__(self, sessions_dir: Optional[Path] = None):
         self.sessions_dir = Path(sessions_dir) if sessions_dir else SESSIONS_DIR
         self.sessions_dir.mkdir(parents=True, exist_ok=True)
+        db_path = self.sessions_dir / "corecheck.db"
+        self.db = DatabaseService(db_path=db_path)
         # In-memory fast cache
         self._cache: Dict[str, Dict[str, Any]] = {}
 
-    def _get_session_path(self, session_id: str) -> Path:
+    def _get_legacy_session_path(self, session_id: str) -> Path:
         safe_id = "".join(c for c in session_id if c.isalnum() or c in ("-", "_"))
         if not safe_id:
             safe_id = DEFAULT_SESSION_ID
         return self.sessions_dir / f"{safe_id}.json"
 
     def get_or_create_session(self, session_id: Optional[str] = None) -> Dict[str, Any]:
-        """Fetch an existing session by ID or create a new session state."""
+        """Fetch an existing session by ID or create a new session state in SQLite."""
         if not session_id:
             session_id = str(uuid.uuid4())
 
         if session_id in self._cache:
             return self._cache[session_id]
 
-        file_path = self._get_session_path(session_id)
-        if file_path.exists():
+        # 1. Try SQLite DB
+        db_session = self.db.get_session(session_id)
+        if db_session:
+            self._cache[session_id] = db_session
+            return db_session
+
+        # 2. Check for legacy JSON file and migrate to DB
+        legacy_path = self._get_legacy_session_path(session_id)
+        if legacy_path.exists():
             try:
-                with open(file_path, "r", encoding="utf-8") as f:
+                with open(legacy_path, "r", encoding="utf-8") as f:
                     data = json.load(f)
-                    self._cache[session_id] = data
-                    return data
+                    self.db.upsert_session(session_id, metadata=data.get("metadata", {}))
+                    for msg in data.get("history", []):
+                        self.db.add_message(
+                            session_id=session_id,
+                            role=msg.get("role", "user"),
+                            content=msg.get("content", ""),
+                            timestamp=msg.get("timestamp")
+                        )
+                    if data.get("mock_interview"):
+                        self.db.save_mock_state(session_id, data["mock_interview"])
+                    migrated = self.db.get_session(session_id)
+                    if migrated:
+                        self._cache[session_id] = migrated
+                        return migrated
             except Exception:
                 pass
 
-        new_session = {
+        # 3. Create fresh session in DB
+        self.db.upsert_session(session_id)
+        fresh = self.db.get_session(session_id) or {
             "session_id": session_id,
             "created_at": datetime.now().isoformat(),
             "updated_at": datetime.now().isoformat(),
             "history": [],
             "mock_interview": None,
         }
-        self.save_session(new_session)
-        return new_session
+        self._cache[session_id] = fresh
+        return fresh
 
     def save_session(self, session_data: Dict[str, Any]) -> None:
-        """Persist session data to disk and cache."""
+        """Persist session data to SQLite database and cache."""
         session_id = session_data.get("session_id", DEFAULT_SESSION_ID)
         session_data["updated_at"] = datetime.now().isoformat()
         self._cache[session_id] = session_data
 
-        file_path = self._get_session_path(session_id)
+        self.db.upsert_session(session_id, metadata=session_data.get("metadata", {}))
+        if "mock_interview" in session_data and session_data["mock_interview"] is not None:
+            self.db.save_mock_state(session_id, session_data["mock_interview"])
+
+        # Also maintain legacy JSON sync for filesystem backups if needed
+        legacy_path = self._get_legacy_session_path(session_id)
         try:
-            with open(file_path, "w", encoding="utf-8") as f:
+            with open(legacy_path, "w", encoding="utf-8") as f:
                 json.dump(session_data, f, indent=2)
         except Exception as e:
-            print(f"Warning: Failed to persist session {session_id} to file: {e}")
+            pass
 
-    # ── CONVERSATION HISTORY METHODS ────────────────────────────
+    # ── CONVERSATION HISTORY & THREAD METHODS ───────────────────
 
-    def add_turn(self, session_id: str, user_content: str, assistant_content: str) -> None:
-        """Add a completed (user, assistant) turn to the session history."""
-        session = self.get_or_create_session(session_id)
+    def get_threads(self, session_id: str) -> List[Dict[str, Any]]:
+        """Retrieve all chat threads for the session."""
+        return self.db.get_threads(session_id)
+
+    def create_thread(self, session_id: str, title: Optional[str] = None) -> Dict[str, Any]:
+        """Create a new chat thread under the session."""
+        return self.db.create_thread(session_id, title)
+
+    def delete_thread(self, session_id: str, thread_id: str) -> None:
+        """Delete a chat thread and its messages."""
+        self.db.delete_thread(session_id, thread_id)
+
+    def add_turn(
+        self,
+        session_id: str,
+        user_content: str,
+        assistant_content: str,
+        audio_transcription: Optional[str] = None,
+        thread_id: Optional[str] = None
+    ) -> None:
+        """Add a completed (user, assistant) turn to the SQLite session history."""
         now = datetime.now().isoformat()
+        self.db.add_message(
+            session_id=session_id,
+            role="user",
+            content=user_content,
+            audio_transcription=audio_transcription,
+            timestamp=now,
+            thread_id=thread_id
+        )
+        self.db.add_message(
+            session_id=session_id,
+            role="assistant",
+            content=assistant_content,
+            timestamp=now,
+            thread_id=thread_id
+        )
 
-        session["history"].append({
-            "role": "user",
-            "content": user_content,
-            "timestamp": now
-        })
-        session["history"].append({
-            "role": "assistant",
-            "content": assistant_content,
-            "timestamp": now
-        })
-        self.save_session(session)
+        # Refresh cache
+        refreshed = self.db.get_session(session_id)
+        if refreshed:
+            self._cache[session_id] = refreshed
 
-    def get_history(self, session_id: str) -> List[Dict[str, str]]:
-        """Retrieve full conversation history for the session."""
-        session = self.get_or_create_session(session_id)
-        return session.get("history", [])
+    def get_history(self, session_id: str, thread_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Retrieve conversation history for the session (and optional thread) from SQLite."""
+        return self.db.get_history(session_id, thread_id=thread_id)
 
-    def get_trimmed_history_for_llm(self, session_id: str) -> List[Dict[str, Any]]:
+    def get_trimmed_history_for_llm(self, session_id: str, thread_id: Optional[str] = None) -> List[Dict[str, Any]]:
         """
         Return history formatted and trimmed for the LLM.
         Enforces user/model alternation and trims to last MAX_HISTORY_PAIRS.
         """
-        history = self.get_history(session_id)
+        history = self.get_history(session_id, thread_id=thread_id)
         raw = []
         for msg in history:
             role = "model" if msg["role"] == "assistant" else msg["role"]
@@ -124,11 +178,20 @@ class SessionService:
 
         return trimmed
 
-    def clear_history(self, session_id: str) -> None:
-        """Clear conversation history for this specific session."""
-        session = self.get_or_create_session(session_id)
-        session["history"] = []
-        self.save_session(session)
+    def clear_history(self, session_id: str, thread_id: Optional[str] = None) -> None:
+        """Clear conversation history for this specific session/thread in SQLite."""
+        self.db.clear_history(session_id, thread_id=thread_id)
+        if session_id in self._cache and not thread_id:
+            self._cache[session_id]["history"] = []
+        legacy_path = self._get_legacy_session_path(session_id)
+        if legacy_path.exists():
+            try:
+                session = self.get_or_create_session(session_id)
+                session["history"] = []
+                with open(legacy_path, "w", encoding="utf-8") as f:
+                    json.dump(session, f, indent=2)
+            except Exception:
+                pass
 
     # ── MOCK INTERVIEW SESSION STATE METHODS ────────────────────
 
@@ -136,14 +199,14 @@ class SessionService:
         self,
         session_id: str,
         questions: List[Dict[str, Any]],
-        role_target: str = "Senior ML Engineer"
+        role_target: str = "Senior ML Engineer",
+        difficulty: Optional[str] = None
     ) -> Dict[str, Any]:
-        """Initialize a structured mock interview session."""
-        session = self.get_or_create_session(session_id)
-
+        """Initialize a structured mock interview session in SQLite."""
         mock_state = {
             "interview_id": str(uuid.uuid4())[:8],
             "role_target": role_target,
+            "difficulty": difficulty or "Mixed",
             "status": "in_progress",  # "in_progress" | "completed"
             "current_index": 0,
             "total_questions": len(questions),
@@ -152,14 +215,31 @@ class SessionService:
             "started_at": datetime.now().isoformat(),
             "completed_at": None,
         }
+        self.db.save_mock_state(session_id, mock_state)
+        session = self.get_or_create_session(session_id)
         session["mock_interview"] = mock_state
         self.save_session(session)
         return mock_state
 
     def get_mock_state(self, session_id: str) -> Optional[Dict[str, Any]]:
-        """Get the active mock interview state for a session."""
+        """Get the active mock interview state for a session from SQLite."""
+        mock = self.db.get_mock_state(session_id)
+        if mock:
+            return mock
         session = self.get_or_create_session(session_id)
         return session.get("mock_interview")
+
+    def get_mock_history(self, session_id: str) -> List[Dict[str, Any]]:
+        """Get all past mock interviews taken in this session."""
+        return self.db.get_mock_records(session_id)
+
+    def get_mock_by_id(self, session_id: str, interview_id: str) -> Optional[Dict[str, Any]]:
+        """Get a specific past mock interview by interview_id."""
+        return self.db.get_mock_record_by_id(session_id, interview_id)
+
+    def delete_mock_interview(self, session_id: str, interview_id: str) -> None:
+        """Delete a past mock interview record."""
+        self.db.delete_mock_record(session_id, interview_id)
 
     def record_mock_answer(
         self,
@@ -170,10 +250,9 @@ class SessionService:
     ) -> Dict[str, Any]:
         """Record an answer and optional evaluation for the current mock question."""
         session = self.get_or_create_session(session_id)
-        mock = session.get("mock_interview")
+        mock = self.get_mock_state(session_id)
         if not mock or mock.get("status") != "in_progress":
-            # Auto-initialize staged mock interview if not active (e.g. server restarted)
-            mock = self.start_mock_interview(session_id=session_id)
+            mock = self.start_mock_interview(session_id=session_id, questions=[])
 
         curr_idx = mock["current_index"]
         questions = mock.get("questions", [])
@@ -187,7 +266,6 @@ class SessionService:
         }
         mock["submissions"].append(submission)
 
-        # Advance to next question or complete
         if curr_idx + 1 < len(questions):
             mock["current_index"] += 1
         else:
@@ -199,7 +277,7 @@ class SessionService:
             if evals:
                 scores = [e.get("overall_score", 0.0) for e in evals]
                 avg_score = round(sum(scores) / len(scores), 1)
-                
+
                 tech_accs = [e.get("breakdown", {}).get("technical_accuracy", 0.0) for e in evals]
                 key_covs = [e.get("breakdown", {}).get("key_concepts_coverage", 0.0) for e in evals]
                 tradeoffs = [e.get("breakdown", {}).get("tradeoffs_and_edge_cases", 0.0) for e in evals]
@@ -237,6 +315,7 @@ class SessionService:
                     }
                 }
 
+        self.db.save_mock_state(session_id, mock)
         session["mock_interview"] = mock
         self.save_session(session)
         return mock

@@ -63,20 +63,96 @@ class EvaluationService:
     def evaluate_answer(
         self,
         question_id: str,
-        user_answer: str,
-        session_id: Optional[str] = None
+        user_answer: str = "",
+        session_id: Optional[str] = None,
+        revealed_answer: bool = False,
+        selected_option: Optional[str] = None
     ) -> Dict[str, Any]:
         """
-        Evaluate candidate's answer against question rubric and knowledge base.
+        Evaluate candidate's answer against question rubric, MCQ choice, or revealed answer state.
         Returns a structured evaluation dict.
         """
         user_answer = (user_answer or "").strip()
-        if not user_answer:
-            raise ValueError("Candidate answer cannot be empty")
-
         q_obj = self._questions.get_question_by_id(question_id, include_answer=True)
         if not q_obj:
             raise ValueError(f"Question '{question_id}' not found")
+
+        # 1. Handle Revealed Answer / Study Mode (when user peeked at model answer before submitting)
+        if revealed_answer and not user_answer and not selected_option:
+            return {
+                "overall_score": 0.0,
+                "verdict": "Answer Revealed (Study Mode)",
+                "breakdown": {
+                    "technical_accuracy": 0.0,
+                    "key_concepts_coverage": 0.0,
+                    "tradeoffs_and_edge_cases": 0.0,
+                    "communication_clarity": 0.0
+                },
+                "strengths": ["Model solution and official rubric guidelines reviewed."],
+                "missing_concepts": ["Answer was revealed without submitting an independent answer."],
+                "errors_identified": ["Revealed solution before submitting. Practice writing it in your own words next time!"],
+                "follow_up_question": "Try explaining the concept without looking at the model answer, or move to the next question!",
+                "question_id": question_id,
+                "question_title": q_obj.get("question", ""),
+                "topic": q_obj.get("topic", ""),
+                "difficulty": q_obj.get("difficulty", "Mid"),
+                "grounded_references": [],
+                "is_revealed": True
+            }
+
+        # 2. Handle MCQ Evaluation
+        if q_obj.get("type") == "mcq" or selected_option:
+            correct_opt = (q_obj.get("correct_answer") or "").strip().upper()
+            user_opt = (selected_option or "").strip().upper()
+
+            user_opt_letter = user_opt[0] if (user_opt and user_opt[0].isalpha()) else user_opt
+            correct_opt_letter = correct_opt[0] if (correct_opt and correct_opt[0].isalpha()) else correct_opt
+
+            is_correct = bool(user_opt_letter and user_opt_letter == correct_opt_letter)
+            score = 10.0 if is_correct else 0.0
+            verdict = "Correct Option!" if is_correct else "Incorrect Option"
+            explanation = q_obj.get("explanation") or q_obj.get("ideal_answer") or f"Correct answer is {correct_opt}."
+
+            eval_res = {
+                "overall_score": score,
+                "verdict": verdict,
+                "is_correct": is_correct,
+                "selected_option": selected_option,
+                "correct_answer": q_obj.get("correct_answer"),
+                "explanation": explanation,
+                "breakdown": {
+                    "technical_accuracy": 10.0 if is_correct else 0.0,
+                    "key_concepts_coverage": 10.0 if is_correct else 0.0,
+                    "tradeoffs_and_edge_cases": 10.0 if is_correct else 0.0,
+                    "communication_clarity": 10.0 if is_correct else 0.0
+                },
+                "strengths": [f"Selected correct choice: {q_obj.get('correct_answer')}."] if is_correct else [],
+                "missing_concepts": [] if is_correct else [f"Correct answer is {q_obj.get('correct_answer')}: {explanation}"],
+                "errors_identified": [] if is_correct else [f"Option '{selected_option}' was incorrect."],
+                "follow_up_question": "How does this algorithm scale under high-concurrency production workloads?",
+                "question_id": question_id,
+                "question_title": q_obj.get("question", ""),
+                "topic": q_obj.get("topic", ""),
+                "difficulty": q_obj.get("difficulty", "Mid"),
+                "grounded_references": [],
+                "is_mcq": True
+            }
+
+            # Optional written reasoning feedback
+            if user_answer:
+                try:
+                    written_eval = self._heuristic_evaluation(q_obj, user_answer)
+                    eval_res["written_reasoning"] = user_answer
+                    if is_correct:
+                        eval_res["strengths"].append("Provided detailed written reasoning supporting the choice.")
+                except Exception:
+                    pass
+
+            return eval_res
+
+        # 3. Standard Written Answer Validation
+        if not user_answer:
+            raise ValueError("Candidate answer cannot be empty")
 
         # 1. Retrieve grounded context from RAG
         grounded = self._rag.get_grounded_context(

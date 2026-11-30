@@ -4,6 +4,7 @@
 
 import os
 import json
+import base64
 from flask import Flask, request, jsonify, Response, stream_with_context
 
 # Config & Services
@@ -14,6 +15,7 @@ from services.gemini_service import gemini_service
 from services.rag_service import rag_service
 from services.evaluation_service import evaluation_service
 from services.email_service import email_service, compute_score_rank
+from services.voice_service import voice_service
 
 app = Flask(__name__)
 
@@ -50,8 +52,9 @@ def health():
 
 @app.route("/api/topics", methods=["GET"])
 def get_topics():
-    """Return list of distinct topics, subtopics, and difficulty counts."""
-    topics = question_service.get_topics()
+    """Return list of distinct topics, subtopics, and difficulty counts, optionally filtered by format_type."""
+    format_type = request.args.get("format_type") or request.args.get("type")
+    topics = question_service.get_topics(format_type=format_type)
     return jsonify({"topics": topics})
 
 
@@ -66,6 +69,7 @@ def list_questions():
     difficulty = request.args.get("difficulty")
     tag = request.args.get("tag")
     search = request.args.get("search")
+    format_type = request.args.get("format_type") or request.args.get("type")
     include_answers = request.args.get("include_answers", "false").lower() in ("true", "1")
 
     questions = question_service.get_questions(
@@ -74,6 +78,7 @@ def list_questions():
         difficulty=difficulty,
         tag=tag,
         search=search,
+        format_type=format_type,
         include_answers=include_answers
     )
     return jsonify({
@@ -110,24 +115,35 @@ def get_random_question():
 @app.route("/api/evaluate", methods=["POST"])
 def evaluate_question_answer():
     """
-    Grade a candidate's response against the rubric, trade-offs, and citations.
-    Payload: { question_id: str, user_answer: str, session_id?: str }
+    Grade a candidate's response against the rubric, trade-offs, MCQ choice, or revealed answer state.
+    Payload: { question_id: str, user_answer?: str, session_id?: str, revealed_answer?: bool, selected_option?: str }
     """
     data = request.get_json() or {}
     question_id = data.get("question_id")
     user_answer = (data.get("user_answer") or "").strip()
     session_id = data.get("session_id") or DEFAULT_SESSION_ID
+    revealed_answer = bool(data.get("revealed_answer", False))
+    selected_option = data.get("selected_option")
 
     if not question_id:
         return jsonify({"error": "Missing 'question_id'"}), 400
-    if not user_answer:
+    if not user_answer and not revealed_answer and not selected_option:
         return jsonify({"error": "Candidate answer cannot be empty"}), 400
 
     try:
         scorecard = evaluation_service.evaluate_answer(
             question_id=question_id,
             user_answer=user_answer,
-            session_id=session_id
+            session_id=session_id,
+            revealed_answer=revealed_answer,
+            selected_option=selected_option
+        )
+        session_service.db.save_evaluation(
+            session_id=session_id,
+            question_id=question_id,
+            score=scorecard.get("overall_score"),
+            verdict=scorecard.get("verdict"),
+            data=scorecard
         )
         return jsonify({"evaluation": scorecard})
     except ValueError as e:
@@ -161,9 +177,33 @@ def start_mock():
     mock_state = session_service.start_mock_interview(
         session_id=session_id,
         questions=playlist,
-        role_target=role_target
+        role_target=role_target,
+        difficulty=difficulty
     )
     return jsonify({"session_id": session_id, "mock_interview": mock_state})
+
+
+@app.route("/api/mock/history/<session_id>", methods=["GET"])
+def get_mock_history(session_id):
+    """Retrieve all past mock interview sessions for this session."""
+    history = session_service.get_mock_history(session_id)
+    return jsonify({"session_id": session_id, "history": history}), 200
+
+
+@app.route("/api/mock/<session_id>/<interview_id>", methods=["GET"])
+def get_mock_by_id(session_id, interview_id):
+    """Retrieve a specific mock interview by its interview_id."""
+    state = session_service.get_mock_by_id(session_id, interview_id)
+    if not state:
+        return jsonify({"error": f"Mock interview '{interview_id}' not found"}), 404
+    return jsonify({"session_id": session_id, "mock_interview": state}), 200
+
+
+@app.route("/api/mock/<session_id>/<interview_id>", methods=["DELETE"])
+def delete_mock_interview(session_id, interview_id):
+    """Delete a specific mock interview record."""
+    session_service.delete_mock_interview(session_id, interview_id)
+    return jsonify({"session_id": session_id, "deleted": interview_id}), 200
 
 
 @app.route("/api/mock/<session_id>", methods=["GET"])
@@ -275,19 +315,18 @@ def export_or_email_mock_report():
 
 # ── CHAT & CONVERSATION APIS (SCOPED BY SESSION_ID) ──────────
 
-GROUNDED_SYSTEM_PROMPT = """You are an expert ML & Backend interview coach. You have been provided
-with curated Reference Materials below. Use them to give technically rigorous, grounded answers.
+GROUNDED_SYSTEM_PROMPT = """You are a friendly, encouraging ML & Backend interview coach. Curated knowledge base context is provided below to help guide your response.
 
-RULES:
-1. Base your explanations on the provided Reference Materials when relevant.
-2. Cite sources using [Ref N] ONLY when directly citing a technical theorem, formula, code pattern, or architectural design from the reference note. Do NOT cite for general conversational greetings or broad career advice.
-3. If the Reference Materials don't cover the topic, answer naturally using your general expertise.
-4. Be concise and technically precise.
-5. Emphasize trade-offs, edge cases, and real-world system bottlenecks.
+CRITICAL RULES:
+1. SIMPLE & INTUITIVE FIRST: Explain the core intuition first in simple, everyday terms and relatable analogies. Avoid heavy jargon, intimidating math proofs, or graduate-level vocabulary in the first response.
+2. DO NOT MENTION REFERENCE NUMBERS: NEVER output "[Ref 1]", "[Ref 2]", "Ref 1", or mention reference documents or citation numbers to the user. Synthesize the knowledge seamlessly as direct natural advice.
+3. CONCISE RESPONSE SIZE: Keep your response strictly between 100 to 150 words (typically 2-3 short, digestible bullet points). Avoid walls of text.
+4. PROGRESSIVE DEPTH: End your response with a brief, friendly invitation offering deeper details (e.g. "Would you like me to dive deeper into the mathematical formulas, code patterns, or production trade-offs?").
+5. CLEAN FORMULAS: When including any equation or formula, format it in standard LaTeX using $...$ for inline or $$...$$ for block so it renders cleanly.
 
---- REFERENCE MATERIALS ---
+--- REFERENCE CONTEXT ---
 {context}
---- END REFERENCE MATERIALS ---
+--- END REFERENCE CONTEXT ---
 """
 
 @app.route("/chat", methods=["POST"])
@@ -306,11 +345,12 @@ def chat():
         return jsonify({"error": "Message cannot be empty"}), 400
 
     session_id = data.get("session_id") or DEFAULT_SESSION_ID
+    thread_id = data.get("thread_id") or "main"
     use_rag = data.get("use_rag", True)
 
     def generate_sse():
         full_reply = []
-        history = session_service.get_trimmed_history_for_llm(session_id)
+        history = session_service.get_trimmed_history_for_llm(session_id, thread_id=thread_id)
 
         # Optionally retrieve grounded context
         system_prompt = None
@@ -336,7 +376,7 @@ def chat():
 
         if full_reply:
             complete_text = "".join(full_reply)
-            session_service.add_turn(session_id, user_message, complete_text)
+            session_service.add_turn(session_id, user_message, complete_text, thread_id=thread_id)
 
         # Send citations metadata as a final event before DONE
         if citations:
@@ -354,21 +394,49 @@ def chat():
     )
 
 
+@app.route("/api/chat/threads", methods=["GET"])
+def get_chat_threads():
+    """Fetch all chat threads for the session."""
+    session_id = request.args.get("session_id") or DEFAULT_SESSION_ID
+    threads = session_service.get_threads(session_id)
+    return jsonify({"session_id": session_id, "threads": threads})
+
+
+@app.route("/api/chat/threads", methods=["POST"])
+def create_chat_thread():
+    """Create a new chat thread under the session."""
+    data = request.get_json() or {}
+    session_id = data.get("session_id") or DEFAULT_SESSION_ID
+    title = data.get("title")
+    thread = session_service.create_thread(session_id, title)
+    return jsonify({"session_id": session_id, "thread": thread})
+
+
+@app.route("/api/chat/threads/<thread_id>", methods=["DELETE"])
+def delete_chat_thread(thread_id):
+    """Delete a chat thread."""
+    session_id = request.args.get("session_id") or DEFAULT_SESSION_ID
+    session_service.delete_thread(session_id, thread_id)
+    return jsonify({"session_id": session_id, "thread_id": thread_id, "deleted": True})
+
+
 @app.route("/history", methods=["GET"])
 def get_history():
-    """Fetch conversation history for the given session_id (or default)."""
+    """Fetch conversation history for the given session_id and optional thread_id."""
     session_id = request.args.get("session_id") or DEFAULT_SESSION_ID
-    history = session_service.get_history(session_id)
-    return jsonify({"session_id": session_id, "history": history})
+    thread_id = request.args.get("thread_id")
+    history = session_service.get_history(session_id, thread_id=thread_id)
+    return jsonify({"session_id": session_id, "thread_id": thread_id, "history": history})
 
 
 @app.route("/clear", methods=["POST"])
 def clear_history():
-    """Clear conversation history for the given session_id."""
+    """Clear conversation history for the given session_id and optional thread_id."""
     data = request.get_json() or {}
     session_id = data.get("session_id") or request.args.get("session_id") or DEFAULT_SESSION_ID
-    session_service.clear_history(session_id)
-    return jsonify({"session_id": session_id, "message": "History cleared."})
+    thread_id = data.get("thread_id") or request.args.get("thread_id")
+    session_service.clear_history(session_id, thread_id=thread_id)
+    return jsonify({"session_id": session_id, "thread_id": thread_id, "message": "History cleared."})
 
 
 # ── RAG / EXPLAIN APIS ────────────────────────────────────────
@@ -400,6 +468,87 @@ def explain_concept():
 def rag_stats():
     """Return RAG index statistics."""
     return jsonify(rag_service.get_stats())
+
+
+# ── VOICE & SPEECH APIS ───────────────────────────────────────
+
+@app.route("/api/transcribe", methods=["POST"])
+def transcribe_speech():
+    """
+    Transcribe audio recording to text query.
+    Accepts multipart/form-data with 'audio' file or JSON with 'audio_base64'.
+    Payload: { audio_base64?: str, mime_type?: str, session_id?: str }
+    """
+    session_id = DEFAULT_SESSION_ID
+    mime_type = "audio/webm"
+    audio_bytes = b""
+
+    if request.is_json:
+        data = request.get_json() or {}
+        session_id = data.get("session_id") or DEFAULT_SESSION_ID
+        mime_type = data.get("mime_type") or "audio/webm"
+        b64 = data.get("audio_base64") or ""
+        if b64:
+            if "," in b64:
+                b64 = b64.split(",", 1)[1]
+            try:
+                audio_bytes = base64.b64decode(b64)
+            except Exception as e:
+                return jsonify({"error": f"Invalid base64 audio: {e}"}), 400
+    elif "audio" in request.files:
+        audio_file = request.files["audio"]
+        session_id = request.form.get("session_id") or DEFAULT_SESSION_ID
+        mime_type = audio_file.content_type or "audio/webm"
+        audio_bytes = audio_file.read()
+    else:
+        return jsonify({"error": "No audio payload provided"}), 400
+
+    if not audio_bytes:
+        return jsonify({"error": "Empty audio data"}), 400
+
+    try:
+        transcribed_text = voice_service.transcribe_audio(
+            audio_bytes=audio_bytes,
+            mime_type=mime_type
+        )
+        if transcribed_text:
+            session_service.db.save_voice_transcription(
+                session_id=session_id,
+                transcription_text=transcribed_text,
+                audio_format=mime_type
+            )
+        return jsonify({
+            "success": True,
+            "text": transcribed_text,
+            "session_id": session_id
+        })
+    except Exception as e:
+        return jsonify({"error": f"Transcription error: {str(e)}"}), 500
+
+
+@app.route("/api/tts", methods=["POST"])
+def text_to_speech():
+    """
+    Generate speech audio for assistant response.
+    Payload: { text: str, session_id?: str }
+    """
+    data = request.get_json() or {}
+    text = (data.get("text") or "").strip()
+    if not text:
+        return jsonify({"error": "Missing 'text' field"}), 400
+
+    audio_bytes, mime_type = voice_service.text_to_speech(text)
+    if not audio_bytes:
+        return jsonify({"error": "Speech synthesis unavailable"}), 503
+
+    return Response(
+        audio_bytes,
+        mimetype=mime_type,
+        headers={
+            "Content-Disposition": "inline; filename=speech.mp3",
+            "Cache-Control": "public, max-age=3600"
+        }
+    )
 
 
 # ── MAIN ENTRY POINT ─────────────────────────────────────────
