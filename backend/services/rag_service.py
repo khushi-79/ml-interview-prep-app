@@ -181,7 +181,12 @@ class BM25Index:
         self.N = len(chunks)
         self.avg_dl = sum(self.doc_lengths) / max(self.N, 1)
 
-    def search(self, query: str, top_k: int = 10) -> List[Tuple[int, float]]:
+    def search(
+        self,
+        query: str,
+        top_k: int = 10,
+        allowed_indices: Optional[set] = None,
+    ) -> List[Tuple[int, float]]:
         """
         Return (doc_index, bm25_score) tuples, sorted descending.
         """
@@ -189,6 +194,8 @@ class BM25Index:
         scores = []
 
         for idx in range(self.N):
+            if allowed_indices is not None and idx not in allowed_indices:
+                continue
             score = 0.0
             tf = self.doc_term_freqs[idx]
             dl = self.doc_lengths[idx]
@@ -215,6 +222,29 @@ def _tokenize(text: str) -> List[str]:
     text = text.lower()
     text = re.sub(r"[^a-z0-9_\-/\.]+", " ", text)
     return [t for t in text.split() if len(t) > 1]
+
+
+def _infer_chunk_metadata(source_file: str, chunk: Dict[str, Any]) -> Dict[str, Any]:
+    """Attach stable, queryable metadata without changing source documents."""
+    source = source_file.lower()
+    track_by_source = {
+        "ml_fundamentals.md": "ml-fundamentals",
+        "transformers_attention.md": "deep-learning",
+        "llm_inference_and_rag.md": "llm-rag-agents",
+        "backend_and_data_systems.md": "backend-data-systems",
+        "ml_system_design.md": "mlops-system-design",
+    }
+    text = chunk.get("text", "")
+    content_type = "code" if "```" in text else "markdown"
+    section_path = chunk.get("section_path", [])
+    searchable = " ".join([source_file, *section_path]).lower()
+    tags = sorted(set(_tokenize(searchable)))
+    return {
+        "track": track_by_source.get(source_file, "general"),
+        "content_type": content_type,
+        "tags": tags,
+        "section_path": section_path,
+    }
 
 
 # ── DENSE RETRIEVAL + EMBEDDING CACHE ─────────────────────────
@@ -313,6 +343,8 @@ class RAGService:
             try:
                 text = md_path.read_text(encoding="utf-8")
                 file_chunks = chunk_markdown(text, source_file=md_path.name)
+                for chunk in file_chunks:
+                    chunk.update(_infer_chunk_metadata(md_path.name, chunk))
                 self.chunks.extend(file_chunks)
             except Exception as e:
                 print(f"Error loading {md_path}: {e}")
@@ -403,7 +435,8 @@ class RAGService:
         self,
         query: str,
         top_k: int = 5,
-        use_hybrid: bool = True
+        use_hybrid: bool = True,
+        metadata_filters: Optional[Dict[str, Any]] = None,
     ) -> List[Dict[str, Any]]:
         """
         Retrieve top-k grounded chunks for a query.
@@ -416,13 +449,25 @@ class RAGService:
         if not self.chunks:
             return []
 
+        allowed_indices = {
+            idx for idx, chunk in enumerate(self.chunks)
+            if self._matches_metadata(chunk, metadata_filters or {})
+        }
+
+        if not allowed_indices:
+            return []
+
         # BM25 sparse retrieval
-        bm25_results = self.bm25.search(query, top_k=top_k * 3)
+        bm25_results = self.bm25.search(
+            query, top_k=top_k * 3, allowed_indices=allowed_indices
+        )
 
         # Dense retrieval (if available)
         dense_results: List[Tuple[int, float]] = []
         if self._dense_available and use_hybrid:
-            dense_results = self._dense_search(query, top_k=top_k * 3)
+            dense_results = self._dense_search(
+                query, top_k=top_k * 3, allowed_indices=allowed_indices
+            )
 
         # Fuse or use BM25-only
         if dense_results and use_hybrid:
@@ -450,13 +495,55 @@ class RAGService:
                 "end_line": chunk.get("end_line", chunk.get("start_line", 0)),
                 "document_id": chunk.get("document_id", chunk["source_file"]),
                 "content_hash": chunk.get("content_hash"),
+                "track": chunk.get("track", "general"),
+                "content_type": chunk.get("content_type", "markdown"),
+                "tags": chunk.get("tags", []),
                 "score": round(score, 4),
                 "retrieval_method": retrieval_method,
             })
 
         return results
 
-    def _dense_search(self, query: str, top_k: int = 15) -> List[Tuple[int, float]]:
+    @staticmethod
+    def _matches_metadata(
+        chunk: Dict[str, Any],
+        metadata_filters: Dict[str, Any],
+    ) -> bool:
+        """Return whether a chunk satisfies all requested metadata filters."""
+        if not metadata_filters:
+            return True
+
+        for key, expected in metadata_filters.items():
+            if expected in (None, "", []):
+                continue
+            actual = chunk.get(key)
+            if key == "section":
+                actual_values = [chunk.get("section", "")]
+            elif key == "section_path":
+                actual_values = chunk.get("section_path", [])
+            elif key == "tags":
+                actual_values = chunk.get("tags", [])
+            else:
+                actual_values = [actual]
+
+            expected_values = expected if isinstance(expected, list) else [expected]
+            actual_lower = {str(value).lower() for value in actual_values}
+            expected_lower = {str(value).lower() for value in expected_values}
+
+            if key in {"tags", "section_path"}:
+                if not expected_lower.intersection(actual_lower):
+                    return False
+            elif not expected_lower.intersection(actual_lower):
+                return False
+
+        return True
+
+    def _dense_search(
+        self,
+        query: str,
+        top_k: int = 15,
+        allowed_indices: Optional[set] = None,
+    ) -> List[Tuple[int, float]]:
         """Embed query and find nearest chunks by cosine similarity."""
         gemini = self._get_gemini_service()
         if gemini is None:
@@ -472,6 +559,8 @@ class RAGService:
 
         scored = []
         for idx, doc_emb in enumerate(self.embeddings):
+            if allowed_indices is not None and idx not in allowed_indices:
+                continue
             if not doc_emb:
                 continue
             sim = _cosine_similarity(query_emb, doc_emb)
@@ -483,13 +572,16 @@ class RAGService:
     def get_grounded_context(
         self,
         query: str,
-        top_k: int = 5
+        top_k: int = 5,
+        metadata_filters: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """
         High-level retrieval that returns both the concatenated context string
         (for prompt injection) and structured citations.
         """
-        results = self.retrieve(query, top_k=top_k)
+        results = self.retrieve(
+            query, top_k=top_k, metadata_filters=metadata_filters
+        )
 
         if not results:
             return {
@@ -513,6 +605,9 @@ class RAGService:
                 "end_line": r.get("end_line", r.get("start_line", 0)),
                 "document_id": r.get("document_id", r["source_file"]),
                 "content_hash": r.get("content_hash"),
+                "track": r.get("track"),
+                "content_type": r.get("content_type"),
+                "tags": r.get("tags", []),
                 "score": r["score"],
                 "snippet": r["text"][:200] + ("..." if len(r["text"]) > 200 else ""),
                 "retrieval_method": r["retrieval_method"],
@@ -536,6 +631,7 @@ class RAGService:
             "cached_embeddings": len(self._embedding_cache),
             "embedding_cache_schema_version": RAG_EMBEDDING_CACHE_SCHEMA_VERSION,
             "build_embeddings_on_startup": self._build_embeddings_on_startup,
+            "tracks": sorted({c.get("track", "general") for c in self.chunks}),
         }
 
 

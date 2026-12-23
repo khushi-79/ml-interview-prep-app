@@ -41,6 +41,28 @@ class TestOfflineRAGStartup(unittest.TestCase):
             get_gemini.assert_not_called()
             self.assertFalse(rag.get_stats()["dense_retrieval_available"])
 
+    def test_metadata_filters_limit_retrieval(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            kb_dir = Path(temp_dir)
+            (kb_dir / "ml_fundamentals.md").write_text(
+                "# Optimization\nAdamW decouples weight decay.", encoding="utf-8"
+            )
+            (kb_dir / "backend_and_data_systems.md").write_text(
+                "# Messaging\nKafka uses partitions and consumer groups.", encoding="utf-8"
+            )
+            rag = RAGService(kb_dir, build_embeddings_on_startup=False)
+
+            results = rag.retrieve(
+                "weight decay", metadata_filters={"track": "ml-fundamentals"}
+            )
+            self.assertGreater(len(results), 0)
+            self.assertTrue(all(r["track"] == "ml-fundamentals" for r in results))
+
+            no_results = rag.retrieve(
+                "weight decay", metadata_filters={"track": "backend-data-systems"}
+            )
+            self.assertEqual(no_results, [])
+
 
 class TestApplicationFactory(unittest.TestCase):
     def test_factory_creates_isolated_flask_app(self):

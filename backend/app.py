@@ -460,13 +460,26 @@ def explain_concept():
         return jsonify({"error": "'top_k' must be an integer"}), 400
     if top_k < 1 or top_k > RAG_MAX_TOP_K:
         return jsonify({"error": f"'top_k' must be between 1 and {RAG_MAX_TOP_K}"}), 400
-    grounded = rag_service.get_grounded_context(query, top_k=top_k)
+    raw_filters = data.get("filters") if isinstance(data.get("filters"), dict) else {}
+    metadata_filters = {
+        key: raw_filters.get(key)
+        for key in ("track", "source_file", "section", "section_path", "content_type", "tags")
+        if raw_filters.get(key) not in (None, "", [])
+    }
+    for key in ("track", "source_file", "section", "content_type", "tag"):
+        if data.get(key) not in (None, ""):
+            metadata_filters["tags" if key == "tag" else key] = data[key]
+
+    grounded = rag_service.get_grounded_context(
+        query, top_k=top_k, metadata_filters=metadata_filters
+    )
 
     return jsonify({
         "query": query,
         "context": grounded["context"],
         "citations": grounded["citations"],
         "retrieval_method": grounded["retrieval_method"],
+        "filters": metadata_filters,
     })
 
 
