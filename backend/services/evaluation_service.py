@@ -55,10 +55,11 @@ Verdicts:
 
 
 class EvaluationService:
-    def __init__(self):
-        self._gemini = gemini_service
-        self._questions = question_service
-        self._rag = rag_service
+    def __init__(self, gemini=None, questions=None, rag=None):
+        """Create an evaluator with injectable provider dependencies."""
+        self._gemini = gemini or gemini_service
+        self._questions = questions or question_service
+        self._rag = rag or rag_service
 
     def evaluate_answer(
         self,

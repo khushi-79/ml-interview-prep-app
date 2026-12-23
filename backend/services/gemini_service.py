@@ -8,7 +8,7 @@ import json
 from typing import Generator, List, Dict, Any, Optional
 import requests
 
-from config import GEMINI_API_KEY, GEMINI_MODEL, GEMINI_EMBEDDING_MODEL
+from config import GEMINI_API_KEY, GEMINI_MODEL, GEMINI_EMBEDDING_MODEL, OFFLINE_MODE
 
 # Try importing google.generativeai
 try:
@@ -36,11 +36,13 @@ class GeminiService:
         self,
         api_key: Optional[str] = None,
         model_name: Optional[str] = None,
-        embedding_model: Optional[str] = None
+        embedding_model: Optional[str] = None,
+        offline: Optional[bool] = None,
     ):
         self.api_key = api_key or GEMINI_API_KEY
         self.model_name = model_name or GEMINI_MODEL
         self.embedding_model = embedding_model or GEMINI_EMBEDDING_MODEL
+        self.offline = OFFLINE_MODE if offline is None else offline
 
         # Models tried in order: primary model followed by fast, reliable fallbacks
         self.candidate_models = []
@@ -82,6 +84,10 @@ class GeminiService:
         if self.is_greeting(user_message):
             greeting = self.get_greeting_response()
             yield {"chunk": greeting}
+            return
+
+        if self.offline:
+            yield {"error": "AI provider is disabled in offline mode."}
             return
 
         if not self.api_key:
@@ -167,6 +173,8 @@ class GeminiService:
         Generate embedding vector using gemini-embedding-001.
         Returns a float list representing the dense vector.
         """
+        if self.offline:
+            raise RuntimeError("Embedding provider is disabled in offline mode")
         if not self.api_key:
             raise ValueError("GEMINI_API_KEY is not configured")
 

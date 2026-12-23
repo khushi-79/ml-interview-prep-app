@@ -65,3 +65,6 @@ MAX_HISTORY_PAIRS = int(os.environ.get("MAX_HISTORY_PAIRS", "3"))
 PORT = int(os.environ.get("PORT", "5000"))
 DEBUG = os.environ.get("FLASK_DEBUG", "False").lower() in ("true", "1", "yes")
 CORS_ORIGINS = os.environ.get("CORS_ORIGINS", "*")
+OFFLINE_MODE = os.environ.get("CORECHECK_OFFLINE", "False").lower() in (
+    "true", "1", "yes"
+)
