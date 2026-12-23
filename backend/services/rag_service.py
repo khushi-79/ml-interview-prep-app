@@ -19,7 +19,13 @@ from collections import Counter
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Any
 
-from config import KNOWLEDGE_BASE_DIR, GEMINI_EMBEDDING_MODEL, DATA_DIR
+from config import (
+    KNOWLEDGE_BASE_DIR,
+    GEMINI_EMBEDDING_MODEL,
+    DATA_DIR,
+    RAG_BUILD_EMBEDDINGS_ON_STARTUP,
+    RAG_EMBEDDING_CACHE_SCHEMA_VERSION,
+)
 
 
 # ── CHUNKING ──────────────────────────────────────────────────
@@ -43,6 +49,7 @@ def chunk_markdown(
     chunks: List[Dict[str, Any]] = []
     
     current_section = "Introduction"
+    section_stack: List[str] = []
     current_lines: List[str] = []
     current_tokens = 0
     start_line = 1
@@ -58,16 +65,25 @@ def chunk_markdown(
             current_tokens = 0
             return
         
-        chunk_id = hashlib.md5(
-            f"{source_file}:{start_line}:{chunk_text[:80]}".encode()
-        ).hexdigest()[:12]
+        effective_lines = list(current_lines)
+        while effective_lines and not effective_lines[-1].strip():
+            effective_lines.pop()
+        end_line = start_line + max(len(effective_lines), 1) - 1
+        content_hash = hashlib.sha256(chunk_text.encode("utf-8")).hexdigest()
+        chunk_id = hashlib.sha256(
+            f"{source_file}:{start_line}:{end_line}:{content_hash}".encode()
+        ).hexdigest()[:16]
 
         chunks.append({
             "chunk_id": chunk_id,
+            "document_id": source_file,
             "text": chunk_text,
             "source_file": source_file,
             "section": current_section,
+            "section_path": list(section_stack) or [current_section],
             "start_line": start_line,
+            "end_line": end_line,
+            "content_hash": content_hash,
             "token_estimate": _estimate_tokens(chunk_text),
         })
         
@@ -97,7 +113,11 @@ def chunk_markdown(
         if heading_match and not in_code_block:
             # Flush current chunk before starting a new section
             flush_chunk()
-            current_section = heading_match.group(2).strip()
+            level = len(heading_match.group(1))
+            heading = heading_match.group(2).strip()
+            section_stack = section_stack[:level - 1]
+            section_stack.append(heading)
+            current_section = heading
             start_line = i
 
         line_tokens = _estimate_tokens(line)
@@ -259,7 +279,11 @@ class RAGService:
     grounded context with citations.
     """
 
-    def __init__(self, knowledge_base_dir: Optional[Path] = None):
+    def __init__(
+        self,
+        knowledge_base_dir: Optional[Path] = None,
+        build_embeddings_on_startup: Optional[bool] = None,
+    ):
         self.kb_dir = Path(knowledge_base_dir) if knowledge_base_dir else KNOWLEDGE_BASE_DIR
         self.chunks: List[Dict[str, Any]] = []
         self.bm25 = BM25Index()
@@ -267,6 +291,11 @@ class RAGService:
         self._embedding_cache: Dict[str, List[float]] = {}
         self._dense_available = False
         self._gemini_service = None
+        self._build_embeddings_on_startup = (
+            RAG_BUILD_EMBEDDINGS_ON_STARTUP
+            if build_embeddings_on_startup is None
+            else build_embeddings_on_startup
+        )
 
         # Ingest on initialization
         self.ingest()
@@ -318,9 +347,10 @@ class RAGService:
 
         missing_indices = []
         for i, chunk in enumerate(self.chunks):
-            cache_key = chunk["chunk_id"]
-            if cache_key in self._embedding_cache:
-                self.embeddings.append(self._embedding_cache[cache_key])
+            cache_key = self._embedding_cache_key(chunk)
+            cached = self._embedding_cache.get(cache_key)
+            if isinstance(cached, list) and all(isinstance(v, (int, float)) for v in cached):
+                self.embeddings.append(cached)
             else:
                 self.embeddings.append([])
                 missing_indices.append(i)
@@ -331,7 +361,10 @@ class RAGService:
                 self._dense_available = True
             return
 
-        # Try generating missing embeddings
+        if not self._build_embeddings_on_startup:
+            return
+
+        # Try generating missing embeddings only when explicitly enabled.
         gemini = self._get_gemini_service()
         if gemini is None:
             return
@@ -342,7 +375,7 @@ class RAGService:
                 emb = gemini.generate_embedding(self.chunks[idx]["text"])
                 if emb:
                     self.embeddings[idx] = emb
-                    self._embedding_cache[self.chunks[idx]["chunk_id"]] = emb
+                    self._embedding_cache[self._embedding_cache_key(self.chunks[idx])] = emb
                     generated_count += 1
             except Exception as e:
                 # API unavailable or quota exceeded — stop trying
@@ -354,6 +387,17 @@ class RAGService:
 
         # Dense is available if we have at least some valid embeddings
         self._dense_available = any(len(e) > 0 for e in self.embeddings)
+
+    @staticmethod
+    def _embedding_cache_key(chunk: Dict[str, Any]) -> str:
+        """Include schema, model, and content identity in the cache key."""
+        raw = json.dumps({
+            "schema": RAG_EMBEDDING_CACHE_SCHEMA_VERSION,
+            "model": GEMINI_EMBEDDING_MODEL,
+            "content_hash": chunk.get("content_hash"),
+            "chunk_id": chunk.get("chunk_id"),
+        }, sort_keys=True)
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
     def retrieve(
         self,
@@ -401,7 +445,11 @@ class RAGService:
                 "text": chunk["text"],
                 "source_file": chunk["source_file"],
                 "section": chunk["section"],
+                "section_path": chunk.get("section_path", [chunk["section"]]),
                 "start_line": chunk.get("start_line", 0),
+                "end_line": chunk.get("end_line", chunk.get("start_line", 0)),
+                "document_id": chunk.get("document_id", chunk["source_file"]),
+                "content_hash": chunk.get("content_hash"),
                 "score": round(score, 4),
                 "retrieval_method": retrieval_method,
             })
@@ -460,7 +508,11 @@ class RAGService:
                 "ref_number": i,
                 "source_file": r["source_file"],
                 "section": r["section"],
+                "section_path": r.get("section_path", [r["section"]]),
                 "start_line": r.get("start_line", 0),
+                "end_line": r.get("end_line", r.get("start_line", 0)),
+                "document_id": r.get("document_id", r["source_file"]),
+                "content_hash": r.get("content_hash"),
                 "score": r["score"],
                 "snippet": r["text"][:200] + ("..." if len(r["text"]) > 200 else ""),
                 "retrieval_method": r["retrieval_method"],
@@ -482,6 +534,8 @@ class RAGService:
             "dense_retrieval_available": self._dense_available,
             "embedding_model": GEMINI_EMBEDDING_MODEL,
             "cached_embeddings": len(self._embedding_cache),
+            "embedding_cache_schema_version": RAG_EMBEDDING_CACHE_SCHEMA_VERSION,
+            "build_embeddings_on_startup": self._build_embeddings_on_startup,
         }
 
 

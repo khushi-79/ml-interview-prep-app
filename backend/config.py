@@ -46,10 +46,22 @@ GEMINI_FALLBACK_MODELS = [
 ]
 GEMINI_EMBEDDING_MODEL = os.environ.get("GEMINI_EMBEDDING_MODEL", "models/gemini-embedding-001")
 
+# Embedding generation is disabled during normal application startup. It can
+# be enabled explicitly for a controlled ingestion run.
+RAG_BUILD_EMBEDDINGS_ON_STARTUP = os.environ.get(
+    "RAG_BUILD_EMBEDDINGS_ON_STARTUP", "False"
+).lower() in ("true", "1", "yes")
+RAG_EMBEDDING_CACHE_SCHEMA_VERSION = os.environ.get(
+    "RAG_EMBEDDING_CACHE_SCHEMA_VERSION", "1"
+)
+RAG_DEFAULT_TOP_K = int(os.environ.get("RAG_DEFAULT_TOP_K", "5"))
+RAG_MAX_TOP_K = int(os.environ.get("RAG_MAX_TOP_K", "20"))
+
 # Conversation and Session Settings
 DEFAULT_SESSION_ID = "default_session"
 MAX_HISTORY_PAIRS = int(os.environ.get("MAX_HISTORY_PAIRS", "3"))
 
 # App Settings
 PORT = int(os.environ.get("PORT", "5000"))
-DEBUG = os.environ.get("FLASK_DEBUG", "True").lower() in ("true", "1", "yes")
+DEBUG = os.environ.get("FLASK_DEBUG", "False").lower() in ("true", "1", "yes")
+CORS_ORIGINS = os.environ.get("CORS_ORIGINS", "*")

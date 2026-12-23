@@ -5,10 +5,19 @@
 import os
 import json
 import base64
-from flask import Flask, request, jsonify, Response, stream_with_context
+from flask import Flask, Blueprint, request, jsonify, Response, stream_with_context
 
 # Config & Services
-from config import GEMINI_MODEL, GEMINI_EMBEDDING_MODEL, PORT, DEBUG, DEFAULT_SESSION_ID
+from config import (
+    GEMINI_MODEL,
+    GEMINI_EMBEDDING_MODEL,
+    PORT,
+    DEBUG,
+    DEFAULT_SESSION_ID,
+    CORS_ORIGINS,
+    RAG_DEFAULT_TOP_K,
+    RAG_MAX_TOP_K,
+)
 from services.session_service import session_service
 from services.question_service import question_service
 from services.gemini_service import gemini_service
@@ -17,16 +26,8 @@ from services.evaluation_service import evaluation_service
 from services.email_service import email_service, compute_score_rank
 from services.voice_service import voice_service
 
-app = Flask(__name__)
+api = Blueprint("api", __name__)
 
-# Enable CORS with graceful fallback
-try:
-    from flask_cors import CORS
-    CORS(app)
-except ImportError:
-    pass
-
-@app.after_request
 def apply_cors_headers(response):
     response.headers["Access-Control-Allow-Origin"] = "*"
     response.headers["Access-Control-Allow-Headers"] = "Content-Type,Authorization"
@@ -36,7 +37,7 @@ def apply_cors_headers(response):
 
 # ── HEALTH & STATUS ──────────────────────────────────────────
 
-@app.route("/health", methods=["GET"])
+@api.route("/health", methods=["GET"])
 def health():
     return jsonify({
         "status": "ok",
@@ -50,7 +51,7 @@ def health():
 
 # ── QUESTION BANK & PRACTICE APIS ─────────────────────────────
 
-@app.route("/api/topics", methods=["GET"])
+@api.route("/api/topics", methods=["GET"])
 def get_topics():
     """Return list of distinct topics, subtopics, and difficulty counts, optionally filtered by format_type."""
     format_type = request.args.get("format_type") or request.args.get("type")
@@ -58,7 +59,7 @@ def get_topics():
     return jsonify({"topics": topics})
 
 
-@app.route("/api/questions", methods=["GET"])
+@api.route("/api/questions", methods=["GET"])
 def list_questions():
     """
     Filter questions by topic, subtopic, difficulty, tag, or search.
@@ -87,7 +88,7 @@ def list_questions():
     })
 
 
-@app.route("/api/questions/<question_id>", methods=["GET"])
+@api.route("/api/questions/<question_id>", methods=["GET"])
 def get_question(question_id):
     """Retrieve details for a single question."""
     include_answer = request.args.get("include_answer", "true").lower() in ("true", "1")
@@ -97,7 +98,7 @@ def get_question(question_id):
     return jsonify({"question": q})
 
 
-@app.route("/api/questions/random", methods=["GET"])
+@api.route("/api/questions/random", methods=["GET"])
 def get_random_question():
     """Get a single random question matching optional topic and difficulty filters."""
     topic = request.args.get("topic")
@@ -112,7 +113,7 @@ def get_random_question():
 
 # ── EVALUATION & SCORING APIS ─────────────────────────────
 
-@app.route("/api/evaluate", methods=["POST"])
+@api.route("/api/evaluate", methods=["POST"])
 def evaluate_question_answer():
     """
     Grade a candidate's response against the rubric, trade-offs, MCQ choice, or revealed answer state.
@@ -154,7 +155,7 @@ def evaluate_question_answer():
 
 # ── MOCK INTERVIEW APIS ───────────────────────────────────────
 
-@app.route("/api/mock/start", methods=["POST"])
+@api.route("/api/mock/start", methods=["POST"])
 def start_mock():
     """
     Initialize a staged mock interview session.
@@ -183,14 +184,14 @@ def start_mock():
     return jsonify({"session_id": session_id, "mock_interview": mock_state})
 
 
-@app.route("/api/mock/history/<session_id>", methods=["GET"])
+@api.route("/api/mock/history/<session_id>", methods=["GET"])
 def get_mock_history(session_id):
     """Retrieve all past mock interview sessions for this session."""
     history = session_service.get_mock_history(session_id)
     return jsonify({"session_id": session_id, "history": history}), 200
 
 
-@app.route("/api/mock/<session_id>/<interview_id>", methods=["GET"])
+@api.route("/api/mock/<session_id>/<interview_id>", methods=["GET"])
 def get_mock_by_id(session_id, interview_id):
     """Retrieve a specific mock interview by its interview_id."""
     state = session_service.get_mock_by_id(session_id, interview_id)
@@ -199,22 +200,22 @@ def get_mock_by_id(session_id, interview_id):
     return jsonify({"session_id": session_id, "mock_interview": state}), 200
 
 
-@app.route("/api/mock/<session_id>/<interview_id>", methods=["DELETE"])
+@api.route("/api/mock/<session_id>/<interview_id>", methods=["DELETE"])
 def delete_mock_interview(session_id, interview_id):
     """Delete a specific mock interview record."""
     session_service.delete_mock_interview(session_id, interview_id)
     return jsonify({"session_id": session_id, "deleted": interview_id}), 200
 
 
-@app.route("/api/mock/<session_id>", methods=["GET"])
+@api.route("/api/mock/<session_id>", methods=["GET"])
 def get_mock_state(session_id):
     """Fetch current progress and question in the mock interview."""
     state = session_service.get_mock_state(session_id)
     return jsonify({"session_id": session_id, "mock_interview": state}), 200
 
 
-@app.route("/api/mock/answer", methods=["POST"])
-@app.route("/api/mock/submit", methods=["POST"])
+@api.route("/api/mock/answer", methods=["POST"])
+@api.route("/api/mock/submit", methods=["POST"])
 def submit_mock_answer():
     """
     Record an answer for the current mock question, evaluate against rubric, and advance progress.
@@ -276,8 +277,8 @@ def submit_mock_answer():
         return jsonify({"error": f"Submission error: {str(e)}"}), 500
 
 
-@app.route("/api/mock/report", methods=["POST"])
-@app.route("/api/mock/report/email", methods=["POST"])
+@api.route("/api/mock/report", methods=["POST"])
+@api.route("/api/mock/report/email", methods=["POST"])
 def export_or_email_mock_report():
     """
     Generate structured report for a mock interview with optional email delivery and copy/download fallback.
@@ -329,7 +330,7 @@ CRITICAL RULES:
 --- END REFERENCE CONTEXT ---
 """
 
-@app.route("/chat", methods=["POST"])
+@api.route("/chat", methods=["POST"])
 def chat():
     """
     Streaming chat endpoint with optional RAG grounding.
@@ -394,7 +395,7 @@ def chat():
     )
 
 
-@app.route("/api/chat/threads", methods=["GET"])
+@api.route("/api/chat/threads", methods=["GET"])
 def get_chat_threads():
     """Fetch all chat threads for the session."""
     session_id = request.args.get("session_id") or DEFAULT_SESSION_ID
@@ -402,7 +403,7 @@ def get_chat_threads():
     return jsonify({"session_id": session_id, "threads": threads})
 
 
-@app.route("/api/chat/threads", methods=["POST"])
+@api.route("/api/chat/threads", methods=["POST"])
 def create_chat_thread():
     """Create a new chat thread under the session."""
     data = request.get_json() or {}
@@ -412,7 +413,7 @@ def create_chat_thread():
     return jsonify({"session_id": session_id, "thread": thread})
 
 
-@app.route("/api/chat/threads/<thread_id>", methods=["DELETE"])
+@api.route("/api/chat/threads/<thread_id>", methods=["DELETE"])
 def delete_chat_thread(thread_id):
     """Delete a chat thread."""
     session_id = request.args.get("session_id") or DEFAULT_SESSION_ID
@@ -420,7 +421,7 @@ def delete_chat_thread(thread_id):
     return jsonify({"session_id": session_id, "thread_id": thread_id, "deleted": True})
 
 
-@app.route("/history", methods=["GET"])
+@api.route("/history", methods=["GET"])
 def get_history():
     """Fetch conversation history for the given session_id and optional thread_id."""
     session_id = request.args.get("session_id") or DEFAULT_SESSION_ID
@@ -429,7 +430,7 @@ def get_history():
     return jsonify({"session_id": session_id, "thread_id": thread_id, "history": history})
 
 
-@app.route("/clear", methods=["POST"])
+@api.route("/clear", methods=["POST"])
 def clear_history():
     """Clear conversation history for the given session_id and optional thread_id."""
     data = request.get_json() or {}
@@ -441,7 +442,7 @@ def clear_history():
 
 # ── RAG / EXPLAIN APIS ────────────────────────────────────────
 
-@app.route("/api/explain", methods=["POST"])
+@api.route("/api/explain", methods=["POST"])
 def explain_concept():
     """
     Retrieve grounded reference context for a concept query.
@@ -453,7 +454,12 @@ def explain_concept():
     if not query:
         return jsonify({"error": "Missing 'query' field"}), 400
 
-    top_k = int(data.get("top_k", 5))
+    try:
+        top_k = int(data.get("top_k", RAG_DEFAULT_TOP_K))
+    except (TypeError, ValueError):
+        return jsonify({"error": "'top_k' must be an integer"}), 400
+    if top_k < 1 or top_k > RAG_MAX_TOP_K:
+        return jsonify({"error": f"'top_k' must be between 1 and {RAG_MAX_TOP_K}"}), 400
     grounded = rag_service.get_grounded_context(query, top_k=top_k)
 
     return jsonify({
@@ -464,7 +470,7 @@ def explain_concept():
     })
 
 
-@app.route("/api/rag/stats", methods=["GET"])
+@api.route("/api/rag/stats", methods=["GET"])
 def rag_stats():
     """Return RAG index statistics."""
     return jsonify(rag_service.get_stats())
@@ -472,7 +478,7 @@ def rag_stats():
 
 # ── VOICE & SPEECH APIS ───────────────────────────────────────
 
-@app.route("/api/transcribe", methods=["POST"])
+@api.route("/api/transcribe", methods=["POST"])
 def transcribe_speech():
     """
     Transcribe audio recording to text query.
@@ -526,7 +532,7 @@ def transcribe_speech():
         return jsonify({"error": f"Transcription error: {str(e)}"}), 500
 
 
-@app.route("/api/tts", methods=["POST"])
+@api.route("/api/tts", methods=["POST"])
 def text_to_speech():
     """
     Generate speech audio for assistant response.
@@ -552,6 +558,29 @@ def text_to_speech():
 
 
 # ── MAIN ENTRY POINT ─────────────────────────────────────────
+
+# Application factory keeps Flask setup testable while service construction
+# remains centralized during this first migration step.
+def create_app(test_config=None):
+    application = Flask(__name__)
+    application.config.update({
+        "TESTING": False,
+        "DEBUG": DEBUG,
+    })
+    if test_config:
+        application.config.update(test_config)
+
+    try:
+        from flask_cors import CORS
+        CORS(application, origins=CORS_ORIGINS)
+    except ImportError:
+        application.after_request(apply_cors_headers)
+
+    application.register_blueprint(api)
+    return application
+
+
+app = create_app()
 
 if __name__ == "__main__":
     print("🚀 ML & Backend Interview Prep backend starting...")

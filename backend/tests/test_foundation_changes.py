@@ -1,0 +1,58 @@
+"""Regression tests for the first CoreCheck reliability migration."""
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+backend_dir = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(backend_dir))
+
+from app import create_app
+from services.rag_service import RAGService, chunk_markdown
+
+
+class TestChunkProvenance(unittest.TestCase):
+    def test_chunks_include_stable_provenance(self):
+        text = "# Guide\n\n## Retrieval\nBM25 and dense retrieval work together.\n"
+        chunks = chunk_markdown(text, "guide.md", max_chunk_tokens=100, overlap_tokens=0)
+
+        self.assertGreaterEqual(len(chunks), 1)
+        chunk = next(c for c in chunks if c["section"] == "Retrieval")
+        self.assertEqual(chunk["document_id"], "guide.md")
+        self.assertEqual(chunk["source_file"], "guide.md")
+        self.assertEqual(chunk["section_path"], ["Guide", "Retrieval"])
+        self.assertEqual(chunk["start_line"], 3)
+        self.assertEqual(chunk["end_line"], 4)
+        self.assertEqual(len(chunk["content_hash"]), 64)
+        self.assertEqual(len(chunk["chunk_id"]), 16)
+
+
+class TestOfflineRAGStartup(unittest.TestCase):
+    def test_startup_does_not_request_missing_embeddings(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            kb_dir = Path(temp_dir)
+            (kb_dir / "guide.md").write_text("# Guide\nBM25 retrieval", encoding="utf-8")
+
+            with patch("services.rag_service.RAGService._get_gemini_service") as get_gemini:
+                rag = RAGService(kb_dir, build_embeddings_on_startup=False)
+
+            get_gemini.assert_not_called()
+            self.assertFalse(rag.get_stats()["dense_retrieval_available"])
+
+
+class TestApplicationFactory(unittest.TestCase):
+    def test_factory_creates_isolated_flask_app(self):
+        application = create_app({"TESTING": True})
+        self.assertTrue(application.config["TESTING"])
+        self.assertEqual(application.test_client().get("/health").status_code, 200)
+
+    def test_explain_validates_top_k(self):
+        client = create_app({"TESTING": True}).test_client()
+        response = client.post("/api/explain", json={"query": "retrieval", "top_k": 0})
+        self.assertEqual(response.status_code, 400)
+
+
+if __name__ == "__main__":
+    unittest.main()
