@@ -196,7 +196,10 @@ class QuestionService:
         if len(self._questions) == 0:
             return []
 
-        base_pool = self._questions
+        # Mock interviews use written responses. MCQs have a separate practice
+        # experience and do not fit the free-text interview workflow.
+        written_questions = [q for q in self._questions if q.get("type", "written") != "mcq"]
+        base_pool = written_questions or self._questions
         if difficulty and difficulty.strip().lower() not in ("all", ""):
             diff_filtered = [q for q in self._questions if q.get("difficulty", "").strip().lower() == difficulty.strip().lower()]
             if len(diff_filtered) >= num_questions:

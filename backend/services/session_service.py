@@ -212,6 +212,9 @@ class SessionService:
             "total_questions": len(questions),
             "questions": questions,
             "submissions": [],
+            "attempts_by_question": {},
+            "hint_counts": {},
+            "needs_review_questions": [],
             "started_at": datetime.now().isoformat(),
             "completed_at": None,
         }
@@ -246,7 +249,9 @@ class SessionService:
         session_id: str,
         question_id: str,
         user_answer: str,
-        evaluation: Optional[Dict[str, Any]] = None
+        evaluation: Optional[Dict[str, Any]] = None,
+        stay_on_question: bool = False,
+        needs_review: bool = False,
     ) -> Dict[str, Any]:
         """Record an answer and optional evaluation for the current mock question."""
         session = self.get_or_create_session(session_id)
@@ -256,17 +261,35 @@ class SessionService:
 
         curr_idx = mock["current_index"]
         questions = mock.get("questions", [])
+        attempts = mock.setdefault("attempts_by_question", {})
+        attempt_number = int(attempts.get(question_id, 0)) + 1
+        attempts[question_id] = attempt_number
+        if not stay_on_question:
+            submitted_index = next(
+                (index for index, question in enumerate(questions)
+                 if question.get("id") == question_id),
+                curr_idx,
+            )
+            curr_idx = max(curr_idx, submitted_index)
+            mock["current_index"] = curr_idx
 
         submission = {
             "question_index": curr_idx,
             "question_id": question_id,
             "user_answer": user_answer,
             "evaluation": evaluation,
+            "attempt_number": attempt_number,
+            "hints_used": mock.setdefault("hint_counts", {}).get(question_id, 0),
+            "needs_review": needs_review,
             "submitted_at": datetime.now().isoformat(),
         }
         mock["submissions"].append(submission)
+        if needs_review and question_id not in mock.setdefault("needs_review_questions", []):
+            mock["needs_review_questions"].append(question_id)
 
-        if curr_idx + 1 < len(questions):
+        if stay_on_question and curr_idx < len(questions):
+            mock["current_index"] = curr_idx
+        elif curr_idx + 1 < len(questions):
             mock["current_index"] += 1
         else:
             mock["status"] = "completed"
@@ -319,6 +342,40 @@ class SessionService:
         session["mock_interview"] = mock
         self.save_session(session)
         return mock
+
+    def record_mock_hint(self, session_id: str, question_id: str) -> Dict[str, Any]:
+        """Record and return the next deterministic hint for the current question."""
+        mock = self.get_mock_state(session_id)
+        if not mock or mock.get("status") != "in_progress":
+            raise ValueError("No active mock interview found")
+
+        questions = mock.get("questions", [])
+        question = next((q for q in questions if q.get("id") == question_id), None)
+        if not question:
+            raise ValueError(f"Question '{question_id}' is not part of this interview")
+
+        hints = mock.setdefault("hint_counts", {})
+        hint_number = int(hints.get(question_id, 0)) + 1
+        if hint_number > 3:
+            raise ValueError("You have used all three hints for this question")
+        hints[question_id] = hint_number
+
+        concepts = question.get("rubric", {}).get("key_concepts", [])
+        concept_text = " ".join(str(item) for item in concepts[:hint_number])
+        hint = (
+            "Start by explaining the main purpose of this concept."
+            if not concept_text else
+            f"Focus on this idea: {concept_text}"
+        )
+        self.db.save_mock_state(session_id, mock)
+        session = self.get_or_create_session(session_id)
+        session["mock_interview"] = mock
+        self.save_session(session)
+        return {
+            "hint": hint,
+            "hint_number": hint_number,
+            "hints_remaining": 3 - hint_number,
+        }
 
 
 # Global singleton service instance

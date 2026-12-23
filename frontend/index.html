@@ -414,7 +414,16 @@
                 placeholder="Walk through your reasoning clearly…"
                 rows="7"
               ></textarea>
+               <div class="mock-hint-panel hidden" id="mockHintPanel" role="status" aria-live="polite">
+                 <div class="mock-hint-heading">
+                   <span>💡 Hint</span>
+                   <span id="mockHintMeta">1 of 3</span>
+                 </div>
+                 <div class="mock-hint-text" id="mockHintText"></div>
+               </div>
               <div class="mock-actions">
+                 <span class="mock-attempt-status" id="mockAttemptStatus">Attempt 1 of 3</span>
+                 <button class="action-btn outline" id="mockHintBtn" type="button">💡 Get Hint</button>
                 <button class="action-btn primary" id="mockSubmitAnswerBtn">Submit & Continue →</button>
               </div>
             </div>

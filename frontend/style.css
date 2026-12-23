@@ -1284,7 +1284,19 @@ body {
   font-size: 0.84rem; font-weight: 700; color: #d4d4d8;
 }
 
-.mock-actions { display: flex; justify-content: flex-end; }
+.mock-actions { display: flex; justify-content: flex-end; align-items: center; gap: 10px; flex-wrap: wrap; }
+.mock-attempt-status { margin-right: auto; color: #a1a1aa; font-size: 0.78rem; }
+.mock-hint-panel {
+  margin-top: 12px;
+  padding: 13px 15px;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  border-left: 4px solid #f59e0b;
+  border-radius: 10px;
+  background: rgba(245, 158, 11, 0.08);
+  color: #fef3c7;
+}
+.mock-hint-heading { display: flex; justify-content: space-between; gap: 12px; color: #fbbf24; font-size: 0.82rem; font-weight: 700; }
+.mock-hint-text { margin-top: 6px; line-height: 1.5; color: #f4f4f5; }
 
 /* Mock start card */
 .mock-start-card {

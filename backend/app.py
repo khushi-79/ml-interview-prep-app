@@ -25,6 +25,7 @@ from services.rag_service import rag_service
 from services.evaluation_service import evaluation_service
 from services.email_service import email_service, compute_score_rank
 from services.voice_service import voice_service
+from workflows.interview_workflow import adaptive_interview_workflow
 
 api = Blueprint("api", __name__)
 
@@ -249,12 +250,37 @@ def submit_mock_answer():
 
     try:
         evaluation = None
+        stay_on_question = False
+        next_action = "advance"
+        follow_up_reason = ""
+        needs_review = False
         if not skip_eval:
             try:
-                evaluation = evaluation_service.evaluate_answer(
-                    question_id=question_id,
-                    user_answer=user_answer,
-                    session_id=session_id
+                current_mock = session_service.get_mock_state(session_id) or {}
+                attempt_number = int(
+                    current_mock.get("attempts_by_question", {}).get(question_id, 0)
+                ) + 1
+                workflow_result = adaptive_interview_workflow.process_answer({
+                    "session_id": session_id,
+                    "question_id": question_id,
+                    "user_answer": user_answer,
+                    "questions": current_mock.get("questions", []),
+                    "current_index": current_mock.get("current_index", 0),
+                    "total_questions": current_mock.get(
+                        "total_questions", len(current_mock.get("questions", []))
+                    ),
+                    "attempt_number": attempt_number,
+                })
+                evaluation = workflow_result.get("evaluation")
+                next_action = workflow_result.get("next_action", "advance")
+                follow_up_reason = workflow_result.get("follow_up_reason", "")
+                needs_review = workflow_result.get("needs_review", False)
+                current_index = current_mock.get("current_index", 0)
+                current_question = current_mock.get("questions", [])[current_index] \
+                    if current_index < len(current_mock.get("questions", [])) else {}
+                stay_on_question = (
+                    workflow_result.get("next_action") == "follow_up"
+                    and question_id == current_question.get("id")
                 )
             except Exception:
                 q = question_service.get_question_by_id(question_id) or {}
@@ -264,17 +290,40 @@ def submit_mock_answer():
             session_id=session_id,
             question_id=question_id,
             user_answer=user_answer,
-            evaluation=evaluation
+            evaluation=evaluation,
+            stay_on_question=stay_on_question,
+            needs_review=needs_review,
         )
         return jsonify({
             "session_id": session_id,
             "evaluation": evaluation,
-            "mock_interview": updated_state
+            "mock_interview": updated_state,
+            "next_action": next_action,
+            "follow_up_reason": follow_up_reason,
         })
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
     except Exception as e:
         return jsonify({"error": f"Submission error: {str(e)}"}), 500
+
+
+@api.route("/api/mock/hint", methods=["POST"])
+def get_mock_hint():
+    """Return a bounded hint for the current mock question."""
+    data = request.get_json() or {}
+    session_id = data.get("session_id") or DEFAULT_SESSION_ID
+    question_id = data.get("question_id")
+    if not question_id:
+        return jsonify({"error": "Missing 'question_id'"}), 400
+    try:
+        return jsonify({
+            "session_id": session_id,
+            **session_service.record_mock_hint(session_id, question_id),
+        })
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"error": f"Hint error: {str(e)}"}), 500
 
 
 @api.route("/api/mock/report", methods=["POST"])

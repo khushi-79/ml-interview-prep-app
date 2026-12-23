@@ -77,6 +77,7 @@ class TestQuestionService(unittest.TestCase):
         # Ensure questions are unique
         ids = [q["id"] for q in playlist]
         self.assertEqual(len(ids), len(set(ids)))
+        self.assertTrue(all(q.get("type", "written") != "mcq" for q in playlist))
 
 
 if __name__ == "__main__":

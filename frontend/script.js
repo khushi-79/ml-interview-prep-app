@@ -139,6 +139,12 @@ const mockQuestionText    = document.getElementById("mockQuestionText");
 const mockQuestionTags    = document.getElementById("mockQuestionTags");
 const mockAnswerInput     = document.getElementById("mockAnswerInput");
 const mockSubmitAnswerBtn = document.getElementById("mockSubmitAnswerBtn");
+const mockHintBtn         = document.getElementById("mockHintBtn");
+const mockAttemptStatus   = document.getElementById("mockAttemptStatus");
+const mockHintPanel       = document.getElementById("mockHintPanel");
+const mockHintText        = document.getElementById("mockHintText");
+const mockHintMeta        = document.getElementById("mockHintMeta");
+let mockRenderedQuestionId = null;
 const mockSubmissionsList = document.getElementById("mockSubmissionsList");
 const mockRestartBtn      = document.getElementById("mockRestartBtn");
 const pastMocksList       = document.getElementById("pastMocksList");
@@ -1051,6 +1057,8 @@ function renderMockState() {
   const total   = activeMockState.total_questions || 3;
   const currQ   = activeMockState.questions ? activeMockState.questions[currIdx] : null;
   if (!currQ) return;
+  const questionChanged = mockRenderedQuestionId !== currQ.id;
+  mockRenderedQuestionId = currQ.id;
 
   mockStepIndicator.textContent = `Question ${currIdx + 1} of ${total}`;
   mockProgressFill.style.width  = `${Math.max(5, Math.round((currIdx / total) * 100))}%`;
@@ -1067,6 +1075,20 @@ function renderMockState() {
   });
 
   mockAnswerInput.value = "";
+  const attempts = activeMockState.attempts_by_question || {};
+  const hints = activeMockState.hint_counts || {};
+  const attemptNumber = Math.min(3, (attempts[currQ.id] || 0) + 1);
+  if (mockAttemptStatus) {
+    mockAttemptStatus.textContent = `Attempt ${attemptNumber} of 3 · ${hints[currQ.id] || 0} hints used`;
+  }
+  if (mockHintBtn) {
+    mockHintBtn.disabled = (hints[currQ.id] || 0) >= 3;
+    mockHintBtn.textContent = mockHintBtn.disabled ? "Hints Used" : "💡 Get Hint";
+  }
+  if (questionChanged && mockHintPanel) {
+    mockHintPanel.classList.add("hidden");
+    if (mockHintText) mockHintText.textContent = "";
+  }
   mockAnswerInput.focus();
 }
 
@@ -1396,8 +1418,15 @@ mockSubmitAnswerBtn && mockSubmitAnswerBtn.addEventListener("click", async () =>
 
     if (res.ok) {
       const data = await res.json();
+      const previousIndex = activeMockState?.current_index || 0;
       activeMockState = data.mock_interview;
       renderMockState();
+      if (data.next_action === "follow_up" && activeMockState.current_index === previousIndex) {
+        showToast(
+          data.follow_up_reason || "Let’s strengthen this answer with a focused follow-up.",
+          "info"
+        );
+      }
     } else {
       const errData = await res.json().catch(() => ({}));
       const msg = errData.error || `Server ${res.status}`;
@@ -1413,6 +1442,37 @@ mockSubmitAnswerBtn && mockSubmitAnswerBtn.addEventListener("click", async () =>
     mockSubmitAnswerBtn.disabled    = false;
     mockSubmitAnswerBtn.textContent = "Submit & Continue →";
   }
+});
+
+mockHintBtn && mockHintBtn.addEventListener("click", async () => {
+  const currIdx = activeMockState?.current_index || 0;
+  const currQ = activeMockState?.questions?.[currIdx];
+  if (!currQ) return;
+  mockHintBtn.disabled = true;
+  let hintsRemaining = 3;
+  try {
+    const res = await fetch(`${API_BASE}/api/mock/hint`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ session_id: currentSessionId, question_id: currQ.id }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `Server ${res.status}`);
+    hintsRemaining = data.hints_remaining;
+    if (mockHintPanel) mockHintPanel.classList.remove("hidden");
+    if (mockHintText) mockHintText.textContent = data.hint;
+    if (mockHintMeta) mockHintMeta.textContent = `Hint ${data.hint_number} of 3 · ${data.hints_remaining} remaining`;
+    if (mockAttemptStatus) {
+      const attempts = activeMockState.attempts_by_question || {};
+      mockAttemptStatus.textContent = `Attempt ${Math.min(3, (attempts[currQ.id] || 0) + 1)} of 3 · ${data.hint_number} hints used`;
+    }
+    activeMockState.hint_counts = activeMockState.hint_counts || {};
+    activeMockState.hint_counts[currQ.id] = data.hint_number;
+  } catch (err) {
+    showToast(`Could not get hint: ${err.message}`, "error");
+    mockHintBtn.disabled = false;
+  }
+  if (hintsRemaining === 0) mockHintBtn.textContent = "Hints Used";
 });
 
 
