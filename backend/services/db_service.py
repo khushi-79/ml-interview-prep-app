@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Any
 
 from config import DATA_DIR, DEFAULT_SESSION_ID
+from storage.schema import SCHEMA_VERSION, create_normalized_schema
 
 
 class DatabaseService:
@@ -139,6 +140,12 @@ class DatabaseService:
                         FOREIGN KEY (session_id) REFERENCES sessions (session_id) ON DELETE CASCADE
                     )
                 """)
+
+                create_normalized_schema(cursor)
+                cursor.execute(
+                    "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?)",
+                    (SCHEMA_VERSION, datetime.now().isoformat()),
+                )
 
                 conn.commit()
             finally:
