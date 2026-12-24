@@ -78,6 +78,12 @@ class SQLiteSessionRepository(SessionStore):
     def upsert_student_progress(self, **kwargs: Any) -> None:
         self._database.upsert_student_progress(**kwargs)
 
+    def upsert_document(self, **kwargs: Any) -> None:
+        self._database.upsert_document(**kwargs)
+
+    def upsert_document_chunk(self, **kwargs: Any) -> None:
+        self._database.upsert_document_chunk(**kwargs)
+
     @property
     def database(self) -> DatabaseService:
         """Expose the adapter only for controlled migration/debugging."""

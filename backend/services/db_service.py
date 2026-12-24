@@ -151,6 +151,84 @@ class DatabaseService:
             finally:
                 conn.close()
 
+    def upsert_document(
+        self,
+        document_id: str,
+        source_file: str,
+        content_hash: str,
+        source_url: Optional[str] = None,
+        publisher: Optional[str] = None,
+        version: int = 1,
+        status: str = "active",
+        fetched_at: Optional[str] = None,
+    ) -> None:
+        now = datetime.now().isoformat()
+        with self._lock:
+            conn = self._get_connection()
+            try:
+                conn.execute("""
+                    INSERT INTO documents (
+                        document_id, source_file, source_url, publisher,
+                        content_hash, version, status, fetched_at,
+                        created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(document_id) DO UPDATE SET
+                        source_file = excluded.source_file,
+                        source_url = excluded.source_url,
+                        publisher = excluded.publisher,
+                        content_hash = excluded.content_hash,
+                        version = excluded.version,
+                        status = excluded.status,
+                        fetched_at = excluded.fetched_at,
+                        updated_at = excluded.updated_at
+                """, (
+                    document_id, source_file, source_url, publisher,
+                    content_hash, version, status, fetched_at, now, now,
+                ))
+                conn.commit()
+            finally:
+                conn.close()
+
+    def upsert_document_chunk(
+        self,
+        chunk_id: str,
+        document_id: str,
+        content: str,
+        section: Optional[str],
+        section_path_json: str,
+        start_line: Optional[int],
+        end_line: Optional[int],
+        content_hash: str,
+        metadata_json: str,
+    ) -> None:
+        now = datetime.now().isoformat()
+        with self._lock:
+            conn = self._get_connection()
+            try:
+                conn.execute("""
+                    INSERT INTO document_chunks (
+                        chunk_id, document_id, content, section,
+                        section_path_json, start_line, end_line, content_hash,
+                        metadata_json, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(chunk_id) DO UPDATE SET
+                        document_id = excluded.document_id,
+                        content = excluded.content,
+                        section = excluded.section,
+                        section_path_json = excluded.section_path_json,
+                        start_line = excluded.start_line,
+                        end_line = excluded.end_line,
+                        content_hash = excluded.content_hash,
+                        metadata_json = excluded.metadata_json
+                """, (
+                    chunk_id, document_id, content, section,
+                    section_path_json, start_line, end_line, content_hash,
+                    metadata_json, now,
+                ))
+                conn.commit()
+            finally:
+                conn.close()
+
     # ── SESSION CRUD ──────────────────────────────────────────
 
     def get_session(self, session_id: str) -> Optional[Dict[str, Any]]:
