@@ -8,6 +8,8 @@ from storage.repositories import SQLiteSessionRepository
 
 
 def create_session_repository(db_path: Optional[Path] = None):
+    if STORAGE_BACKEND not in {"sqlite", "postgres"}:
+        raise ValueError("STORAGE_BACKEND must be either 'sqlite' or 'postgres'")
     if STORAGE_BACKEND == "postgres":
         from storage.postgres_repository import PostgresSessionRepository
         return PostgresSessionRepository(DATABASE_URL)
