@@ -176,4 +176,5 @@ CREATE INDEX IF NOT EXISTS idx_documents_status
 CREATE INDEX IF NOT EXISTS idx_chunks_document
     ON document_chunks(document_id);
 CREATE INDEX IF NOT EXISTS idx_chunk_embeddings_hnsw
-    ON chunk_embeddings USING hnsw (embedding vector_cosine_ops);
+    ON chunk_embeddings USING hnsw
+    ((embedding::halfvec(3072)) halfvec_cosine_ops);

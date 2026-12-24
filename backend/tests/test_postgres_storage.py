@@ -22,6 +22,8 @@ class TestPostgresStorage(unittest.TestCase):
         self.assertIn("embedding vector(3072)", schema)
         self.assertIn("CREATE TABLE IF NOT EXISTS question_attempts", schema)
         self.assertIn("CREATE INDEX IF NOT EXISTS idx_chunk_embeddings_hnsw", schema)
+        self.assertIn("embedding::halfvec(3072)", schema)
+        self.assertIn("halfvec_cosine_ops", schema)
 
     def test_postgres_repository_requires_database_url(self):
         with self.assertRaisesRegex(ValueError, "DATABASE_URL"):

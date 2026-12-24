@@ -70,4 +70,6 @@ OFFLINE_MODE = os.environ.get("CORECHECK_OFFLINE", "False").lower() in (
 )
 STORAGE_BACKEND = os.environ.get("STORAGE_BACKEND", "sqlite").lower()
 DATABASE_URL = os.environ.get("DATABASE_URL", "")
+POSTGRES_POOL_MIN_SIZE = int(os.environ.get("POSTGRES_POOL_MIN_SIZE", "1"))
+POSTGRES_POOL_MAX_SIZE = int(os.environ.get("POSTGRES_POOL_MAX_SIZE", "10"))
 EMBEDDING_DIMENSION = int(os.environ.get("EMBEDDING_DIMENSION", "3072"))
