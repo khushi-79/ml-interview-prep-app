@@ -228,6 +228,7 @@ class SessionService:
             "completed_at": None,
         }
         self.db.save_mock_state(session_id, mock_state)
+        self.db.save_interview_attempt(session_id, mock_state)
         session = self.get_or_create_session(session_id)
         session["mock_interview"] = mock_state
         self.save_session(session)
@@ -293,6 +294,31 @@ class SessionService:
             "submitted_at": datetime.now().isoformat(),
         }
         mock["submissions"].append(submission)
+        self.db.upsert_question(next(
+            (question for question in questions if question.get("id") == question_id),
+            {"id": question_id, "question": question_id},
+        ))
+        submitted_at = submission["submitted_at"]
+        self.db.save_interview_attempt(session_id, mock)
+        self.db.save_question_attempt(
+            attempt_id=mock["interview_id"],
+            question_id=question_id,
+            attempt_number=attempt_number,
+            answer_text=user_answer,
+            evaluation=evaluation,
+            needs_review=needs_review,
+            submitted_at=submitted_at,
+        )
+        score = evaluation.get("overall_score") if evaluation else None
+        self.db.upsert_student_progress(
+            session_id=session_id,
+            question_id=question_id,
+            attempts_count=attempt_number,
+            best_score=score,
+            hints_used=mock.setdefault("hint_counts", {}).get(question_id, 0),
+            needs_review=needs_review,
+            last_attempted_at=submitted_at,
+        )
         if needs_review and question_id not in mock.setdefault("needs_review_questions", []):
             mock["needs_review_questions"].append(question_id)
 
@@ -348,6 +374,7 @@ class SessionService:
                 }
 
         self.db.save_mock_state(session_id, mock)
+        self.db.save_interview_attempt(session_id, mock)
         session["mock_interview"] = mock
         self.save_session(session)
         return mock
@@ -375,6 +402,14 @@ class SessionService:
             "Start by explaining the main purpose of this concept."
             if not concept_text else
             f"Focus on this idea: {concept_text}"
+        )
+        self.db.upsert_question(question)
+        self.db.save_hint(
+            session_id=session_id,
+            question_id=question_id,
+            hint_number=hint_number,
+            hint_text=hint,
+            requested_at=datetime.now().isoformat(),
         )
         self.db.save_mock_state(session_id, mock)
         session = self.get_or_create_session(session_id)

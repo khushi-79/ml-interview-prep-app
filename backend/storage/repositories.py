@@ -63,6 +63,21 @@ class SQLiteSessionRepository(SessionStore):
     def save_voice_transcription(self, **kwargs: Any) -> int:
         return self._database.save_voice_transcription(**kwargs)
 
+    def upsert_question(self, question: Dict[str, Any]) -> None:
+        self._database.upsert_question(question)
+
+    def save_interview_attempt(self, session_id: str, mock_state: Dict[str, Any]) -> None:
+        self._database.save_interview_attempt(session_id, mock_state)
+
+    def save_question_attempt(self, **kwargs: Any) -> int:
+        return self._database.save_question_attempt(**kwargs)
+
+    def save_hint(self, **kwargs: Any) -> int:
+        return self._database.save_hint(**kwargs)
+
+    def upsert_student_progress(self, **kwargs: Any) -> None:
+        self._database.upsert_student_progress(**kwargs)
+
     @property
     def database(self) -> DatabaseService:
         """Expose the adapter only for controlled migration/debugging."""

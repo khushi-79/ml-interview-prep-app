@@ -55,6 +55,27 @@ class TestMockLearningLoop(unittest.TestCase):
         self.assertEqual(state["submissions"][-1]["attempt_number"], 3)
         self.assertTrue(state["submissions"][-1]["needs_review"])
 
+    def test_runtime_events_are_written_to_normalized_tables(self):
+        self.service.record_mock_hint("learning-test", "q1")
+        self.service.record_mock_answer(
+            "learning-test", "q1", "answer",
+            evaluation={"overall_score": 7.5},
+        )
+        connection = self.service.db.database._get_connection()
+        try:
+            counts = {
+                table: connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+                for table in ("questions", "interview_attempts", "question_attempts", "hints", "student_progress")
+            }
+        finally:
+            connection.close()
+
+        self.assertEqual(counts["questions"], 1)
+        self.assertEqual(counts["interview_attempts"], 1)
+        self.assertEqual(counts["question_attempts"], 1)
+        self.assertEqual(counts["hints"], 1)
+        self.assertEqual(counts["student_progress"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

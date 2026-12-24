@@ -565,3 +565,177 @@ class DatabaseService:
                 return cursor.lastrowid
             finally:
                 conn.close()
+
+    # ── NORMALIZED LEARNING / RAG STORAGE ────────────────────────────────
+
+    def upsert_question(self, question: Dict[str, Any]) -> None:
+        """Persist the question needed by normalized attempt foreign keys."""
+        now = datetime.now().isoformat()
+        with self._lock:
+            conn = self._get_connection()
+            try:
+                conn.execute("""
+                    INSERT INTO questions (
+                        question_id, topic, subtopic, difficulty, question_type,
+                        prompt, source_file, rubric_json, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(question_id) DO UPDATE SET
+                        topic = excluded.topic,
+                        subtopic = excluded.subtopic,
+                        difficulty = excluded.difficulty,
+                        question_type = excluded.question_type,
+                        prompt = excluded.prompt,
+                        source_file = excluded.source_file,
+                        rubric_json = excluded.rubric_json,
+                        updated_at = excluded.updated_at
+                """, (
+                    question["id"],
+                    question.get("topic", "General"),
+                    question.get("subtopic", "General"),
+                    question.get("difficulty", "Mid"),
+                    question.get("type", "written"),
+                    question.get("question", ""),
+                    question.get("source_file"),
+                    json.dumps(question.get("rubric", {})),
+                    now,
+                    now,
+                ))
+                conn.commit()
+            finally:
+                conn.close()
+
+    def save_interview_attempt(self, session_id: str, mock_state: Dict[str, Any]) -> None:
+        now = datetime.now().isoformat()
+        status = mock_state.get("status", "in_progress")
+        with self._lock:
+            conn = self._get_connection()
+            try:
+                conn.execute("""
+                    INSERT INTO interview_attempts (
+                        attempt_id, session_id, status, role_target, difficulty,
+                        total_questions, started_at, completed_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(attempt_id) DO UPDATE SET
+                        status = excluded.status,
+                        role_target = excluded.role_target,
+                        difficulty = excluded.difficulty,
+                        total_questions = excluded.total_questions,
+                        completed_at = excluded.completed_at
+                """, (
+                    mock_state.get("interview_id"),
+                    session_id,
+                    status,
+                    mock_state.get("role_target"),
+                    mock_state.get("difficulty"),
+                    mock_state.get("total_questions", 0),
+                    mock_state.get("started_at", now),
+                    mock_state.get("completed_at"),
+                ))
+                conn.commit()
+            finally:
+                conn.close()
+
+    def save_question_attempt(
+        self,
+        attempt_id: str,
+        question_id: str,
+        attempt_number: int,
+        answer_text: str,
+        evaluation: Optional[Dict[str, Any]],
+        needs_review: bool,
+        submitted_at: str,
+    ) -> int:
+        with self._lock:
+            conn = self._get_connection()
+            try:
+                cursor = conn.execute("""
+                    INSERT INTO question_attempts (
+                        attempt_id, question_id, attempt_number, answer_text,
+                        overall_score, evaluation_json, needs_review, submitted_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    attempt_id,
+                    question_id,
+                    attempt_number,
+                    answer_text,
+                    evaluation.get("overall_score") if evaluation else None,
+                    json.dumps(evaluation) if evaluation else None,
+                    1 if needs_review else 0,
+                    submitted_at,
+                ))
+                conn.commit()
+                return int(cursor.lastrowid)
+            finally:
+                conn.close()
+
+    def save_hint(
+        self,
+        session_id: str,
+        question_id: str,
+        hint_number: int,
+        hint_text: str,
+        requested_at: str,
+        question_attempt_id: Optional[int] = None,
+    ) -> int:
+        with self._lock:
+            conn = self._get_connection()
+            try:
+                cursor = conn.execute("""
+                    INSERT INTO hints (
+                        question_attempt_id, session_id, question_id,
+                        hint_number, hint_text, requested_at
+                    ) VALUES (?, ?, ?, ?, ?, ?)
+                """, (
+                    question_attempt_id,
+                    session_id,
+                    question_id,
+                    hint_number,
+                    hint_text,
+                    requested_at,
+                ))
+                conn.commit()
+                return int(cursor.lastrowid)
+            finally:
+                conn.close()
+
+    def upsert_student_progress(
+        self,
+        session_id: str,
+        question_id: str,
+        attempts_count: int,
+        best_score: Optional[float],
+        hints_used: int,
+        needs_review: bool,
+        last_attempted_at: str,
+    ) -> None:
+        with self._lock:
+            conn = self._get_connection()
+            try:
+                conn.execute("""
+                    INSERT INTO student_progress (
+                        session_id, question_id, attempts_count, best_score,
+                        hints_used, needs_review, last_attempted_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(session_id, question_id) DO UPDATE SET
+                        attempts_count = excluded.attempts_count,
+                        best_score = CASE
+                            WHEN student_progress.best_score IS NULL THEN excluded.best_score
+                            WHEN excluded.best_score IS NULL THEN student_progress.best_score
+                            WHEN excluded.best_score > student_progress.best_score THEN excluded.best_score
+                            ELSE student_progress.best_score
+                        END,
+                        hints_used = excluded.hints_used,
+                        needs_review = excluded.needs_review,
+                        last_attempted_at = excluded.last_attempted_at
+                """, (
+                    session_id,
+                    question_id,
+                    attempts_count,
+                    best_score,
+                    hints_used,
+                    1 if needs_review else 0,
+                    last_attempted_at,
+                ))
+                conn.commit()
+            finally:
+                conn.close()
