@@ -186,7 +186,9 @@ class DatabaseService:
 
     def upsert_session(self, session_id: str, metadata: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         now = datetime.now().isoformat()
-        meta_json = json.dumps(metadata or {})
+        # Preserve existing metadata when callers only want to touch the
+        # session timestamp. An empty object must not erase stored metadata.
+        meta_json = json.dumps(metadata) if metadata is not None else None
         with self._lock:
             conn = self._get_connection()
             try:

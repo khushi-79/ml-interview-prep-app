@@ -12,14 +12,23 @@ from pathlib import Path
 
 from config import SESSIONS_DIR, DEFAULT_SESSION_ID, MAX_HISTORY_PAIRS
 from services.db_service import DatabaseService
+from storage.protocols import SessionStore
+from storage.repositories import SQLiteSessionRepository
 
 
 class SessionService:
-    def __init__(self, sessions_dir: Optional[Path] = None):
+    def __init__(
+        self,
+        sessions_dir: Optional[Path] = None,
+        repository: Optional[SessionStore] = None,
+    ):
         self.sessions_dir = Path(sessions_dir) if sessions_dir else SESSIONS_DIR
         self.sessions_dir.mkdir(parents=True, exist_ok=True)
         db_path = self.sessions_dir / "corecheck.db"
-        self.db = DatabaseService(db_path=db_path)
+        self.repository = repository or SQLiteSessionRepository(db_path=db_path)
+        # Backward-compatible alias for existing routes and integrations. New
+        # code should depend on `repository` instead of this SQLite-era name.
+        self.db = self.repository
         # In-memory fast cache
         self._cache: Dict[str, Dict[str, Any]] = {}
 

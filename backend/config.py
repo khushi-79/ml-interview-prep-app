@@ -68,3 +68,5 @@ CORS_ORIGINS = os.environ.get("CORS_ORIGINS", "*")
 OFFLINE_MODE = os.environ.get("CORECHECK_OFFLINE", "False").lower() in (
     "true", "1", "yes"
 )
+STORAGE_BACKEND = os.environ.get("STORAGE_BACKEND", "sqlite").lower()
+DATABASE_URL = os.environ.get("DATABASE_URL", "")
