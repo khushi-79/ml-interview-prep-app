@@ -63,6 +63,36 @@ class TestOfflineRAGStartup(unittest.TestCase):
             )
             self.assertEqual(no_results, [])
 
+    def test_persistent_pgvector_results_join_bm25(self):
+        class FakeGemini:
+            def generate_embedding(self, _query):
+                return [0.1, 0.2, 0.3]
+
+        class FakeVectorStore:
+            def vector_search(self, **kwargs):
+                self.filters = kwargs["metadata_filters"]
+                return [{
+                    "chunk_id": rag.chunks[0]["chunk_id"],
+                    "score": 0.99,
+                }]
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            kb_dir = Path(temp_dir)
+            (kb_dir / "ml_fundamentals.md").write_text(
+                "# Optimization\nAdamW decouples weight decay.", encoding="utf-8"
+            )
+            vector_store = FakeVectorStore()
+            rag = RAGService(kb_dir, vector_store=vector_store)
+            rag._gemini_service = FakeGemini()
+            with patch("services.rag_service.STORAGE_BACKEND", "postgres"):
+                results = rag.retrieve(
+                    "weight decay", metadata_filters={"track": "ml-fundamentals"}
+                )
+
+            self.assertGreater(len(results), 0)
+            self.assertIn("pgvector", results[0]["retrieval_method"])
+            self.assertEqual(vector_store.filters["track"], "ml-fundamentals")
+
 
 class TestApplicationFactory(unittest.TestCase):
     def test_factory_creates_isolated_flask_app(self):

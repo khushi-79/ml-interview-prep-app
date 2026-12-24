@@ -25,6 +25,8 @@ from config import (
     DATA_DIR,
     RAG_BUILD_EMBEDDINGS_ON_STARTUP,
     RAG_EMBEDDING_CACHE_SCHEMA_VERSION,
+    STORAGE_BACKEND,
+    DATABASE_URL,
 )
 
 
@@ -313,6 +315,7 @@ class RAGService:
         self,
         knowledge_base_dir: Optional[Path] = None,
         build_embeddings_on_startup: Optional[bool] = None,
+        vector_store: Optional[Any] = None,
     ):
         self.kb_dir = Path(knowledge_base_dir) if knowledge_base_dir else KNOWLEDGE_BASE_DIR
         self.chunks: List[Dict[str, Any]] = []
@@ -321,6 +324,7 @@ class RAGService:
         self._embedding_cache: Dict[str, List[float]] = {}
         self._dense_available = False
         self._gemini_service = None
+        self._vector_store = vector_store
         self._build_embeddings_on_startup = (
             RAG_BUILD_EMBEDDINGS_ON_STARTUP
             if build_embeddings_on_startup is None
@@ -464,15 +468,34 @@ class RAGService:
 
         # Dense retrieval (if available)
         dense_results: List[Tuple[int, float]] = []
+        retrieval_method = "BM25 (lexical)"
         if self._dense_available and use_hybrid:
             dense_results = self._dense_search(
                 query, top_k=top_k * 3, allowed_indices=allowed_indices
             )
 
+        # Prefer persisted pgvector embeddings in production. Local cached
+        # embeddings remain available for development and graceful fallback.
+        if use_hybrid and STORAGE_BACKEND == "postgres":
+            persistent_results = self._persistent_dense_search(
+                query, top_k=top_k * 3, metadata_filters=metadata_filters
+            )
+            if persistent_results:
+                index_by_chunk_id = {
+                    chunk["chunk_id"]: idx for idx, chunk in enumerate(self.chunks)
+                }
+                dense_results = [
+                    (index_by_chunk_id[row["chunk_id"]], float(row["score"]))
+                    for row in persistent_results
+                    if row.get("chunk_id") in index_by_chunk_id
+                ]
+                retrieval_method = "hybrid (pgvector + BM25 RRF)"
+
         # Fuse or use BM25-only
         if dense_results and use_hybrid:
             fused = reciprocal_rank_fusion([dense_results, bm25_results])
-            retrieval_method = "hybrid (dense + BM25 RRF)"
+            if retrieval_method == "BM25 (lexical)":
+                retrieval_method = "hybrid (local dense + BM25 RRF)"
         else:
             fused = [(idx, score) for idx, score in bm25_results]
             retrieval_method = "BM25 (lexical)"
@@ -503,6 +526,46 @@ class RAGService:
             })
 
         return results
+
+    def _get_vector_store(self) -> Optional[Any]:
+        """Create the production vector store lazily so SQLite stays offline-safe."""
+        if self._vector_store is not None:
+            return self._vector_store
+        if STORAGE_BACKEND != "postgres" or not DATABASE_URL:
+            return None
+        try:
+            from storage.postgres_repository import PostgresSessionRepository
+            self._vector_store = PostgresSessionRepository(DATABASE_URL)
+        except Exception:
+            self._vector_store = None
+        return self._vector_store
+
+    def _persistent_dense_search(
+        self,
+        query: str,
+        top_k: int = 15,
+        metadata_filters: Optional[Dict[str, Any]] = None,
+    ) -> List[Dict[str, Any]]:
+        """Query pgvector and return database-ranked chunks, if available."""
+        vector_store = self._get_vector_store()
+        gemini = self._get_gemini_service()
+        if vector_store is None or gemini is None:
+            return []
+        try:
+            query_embedding = gemini.generate_embedding(query)
+            if not query_embedding:
+                return []
+            return vector_store.vector_search(
+                query_embedding=query_embedding,
+                model_name=GEMINI_EMBEDDING_MODEL,
+                top_k=top_k,
+                metadata_filters=metadata_filters,
+            )
+        except Exception as exc:
+            # Keep user requests available if the hosted vector index is
+            # temporarily unavailable or has not been indexed yet.
+            print(f"Persistent vector retrieval unavailable; using BM25 fallback: {exc}")
+            return []
 
     @staticmethod
     def _matches_metadata(

@@ -286,6 +286,71 @@ class PostgresSessionRepository:
             """, (chunk_id, document_id, content, section, section_path_json,
                    start_line, end_line, content_hash, metadata_json, datetime.now()))
 
+    def upsert_chunk_embedding(self, chunk_id: str, model_name: str,
+                               embedding: List[float]) -> None:
+        """Persist one embedding using pgvector's text input format."""
+        vector_value = "[" + ",".join(str(float(value)) for value in embedding) + "]"
+        with self.storage.connect() as conn:
+            conn.execute("""
+                INSERT INTO chunk_embeddings (chunk_id, model_name, embedding, created_at)
+                VALUES (%s, %s, %s::vector, %s)
+                ON CONFLICT(chunk_id, model_name) DO UPDATE SET
+                    embedding = EXCLUDED.embedding,
+                    created_at = EXCLUDED.created_at
+            """, (chunk_id, model_name, vector_value, datetime.now()))
+
+    def vector_search(self, query_embedding: List[float], model_name: str,
+                      top_k: int = 15,
+                      metadata_filters: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+        """Run filtered cosine-nearest-neighbor search over persisted embeddings."""
+        vector_value = "[" + ",".join(str(float(value)) for value in query_embedding) + "]"
+        filters = metadata_filters or {}
+        conditions = ["e.model_name = %s"]
+        params: List[Any] = [model_name]
+
+        supported_fields = {
+            "track": "c.metadata ->> 'track'",
+            "content_type": "c.metadata ->> 'content_type'",
+            "section": "c.section",
+            "document_id": "c.document_id",
+            "source_file": "d.source_file",
+        }
+        for key, column in supported_fields.items():
+            expected = filters.get(key)
+            if expected in (None, "", []):
+                continue
+            values = expected if isinstance(expected, list) else [expected]
+            placeholders = ", ".join("%s" for _ in values)
+            conditions.append(f"{column} IN ({placeholders})")
+            params.extend(values)
+
+        tags = filters.get("tags")
+        if tags not in (None, "", []):
+            tag_values = tags if isinstance(tags, list) else [tags]
+            conditions.append(
+                "EXISTS (SELECT 1 FROM jsonb_array_elements_text(c.metadata -> 'tags') AS tag(value) "
+                "WHERE tag.value = ANY(%s))"
+            )
+            params.append(tag_values)
+
+        params.extend([vector_value, max(1, int(top_k))])
+        query = f"""
+            SELECT c.chunk_id, c.content, c.section, c.section_path,
+                   c.start_line, c.end_line, c.content_hash, c.metadata,
+                   c.document_id, d.source_file,
+                   1 - (e.embedding::halfvec(3072) <=> %s::halfvec(3072)) AS score
+            FROM chunk_embeddings e
+            JOIN document_chunks c ON c.chunk_id = e.chunk_id
+            JOIN documents d ON d.document_id = c.document_id
+            WHERE {' AND '.join(conditions)}
+            ORDER BY e.embedding::halfvec(3072) <=> %s::halfvec(3072)
+            LIMIT %s
+        """
+        # The query vector is needed once for SELECT and once for ORDER BY.
+        params = [vector_value] + params[:-2] + [vector_value, params[-1]]
+        with self.storage.connect() as conn:
+            return list(conn.execute(query, params).fetchall())
+
     def __getattr__(self, name: str):
         """Fail clearly for normalized methods until their PG implementation lands."""
         raise AttributeError(f"PostgresSessionRepository does not implement '{name}' yet")

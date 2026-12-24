@@ -28,8 +28,24 @@ The AI Coach uses a hybrid retrieval approach:
 - **Gemini embeddings** for semantic search
 - Results are combined using **Reciprocal Rank Fusion (RRF)**
 - Retrieved content is passed to Gemini to generate the response
+- In PostgreSQL deployments, persisted Gemini embeddings are queried through `pgvector`
+  and fused with BM25; if the vector index is unavailable, BM25 remains the fallback.
 
 The current knowledge base contains 97+ indexed chunks from the project's reference material.
+
+### PostgreSQL embedding indexing
+
+After configuring `STORAGE_BACKEND=postgres` and `DATABASE_URL` in `backend/.env`,
+initialize and seed the database, then run the controlled embedding job:
+
+```powershell
+python backend/scripts/init_postgres.py
+python backend/scripts/seed_database.py
+python backend/scripts/index_embeddings.py
+```
+
+Embedding generation is intentionally separate from web startup so deployments do
+not unexpectedly spend time or API quota rebuilding the vector index.
 
 ## Project Structure
 
