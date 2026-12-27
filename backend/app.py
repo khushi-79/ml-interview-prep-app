@@ -405,8 +405,10 @@ def chat():
         # Optionally retrieve grounded context
         system_prompt = None
         citations = []
+        retrieval_method = "none"
         if use_rag and not gemini_service.is_greeting(user_message):
             grounded = rag_service.get_grounded_context(user_message, top_k=4)
+            retrieval_method = grounded.get("retrieval_method", "none")
             if grounded["context"]:
                 system_prompt = GROUNDED_SYSTEM_PROMPT.format(context=grounded["context"])
                 citations = grounded["citations"]
@@ -430,7 +432,7 @@ def chat():
 
         # Send citations metadata as a final event before DONE
         if citations:
-            yield f"data: {json.dumps({'citations': citations})}\n\n"
+            yield f"data: {json.dumps({'citations': citations, 'retrieval_method': retrieval_method})}\n\n"
 
         yield "data: [DONE]\n\n"
 

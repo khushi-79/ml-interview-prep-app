@@ -1477,6 +1477,7 @@ body {
   border-bottom-left-radius: 3px;
 }
 
+
 /* Thinking indicator */
 .thinking .message-content {
   background: var(--bg-surface-elevated);
