@@ -65,6 +65,8 @@ MAX_HISTORY_PAIRS = int(os.environ.get("MAX_HISTORY_PAIRS", "3"))
 PORT = int(os.environ.get("PORT", "5000"))
 DEBUG = os.environ.get("FLASK_DEBUG", "False").lower() in ("true", "1", "yes")
 CORS_ORIGINS = os.environ.get("CORS_ORIGINS", "*")
+MAX_REQUEST_BYTES = int(os.environ.get("MAX_REQUEST_BYTES", str(16 * 1024 * 1024)))
+RATE_LIMIT_PER_MINUTE = int(os.environ.get("RATE_LIMIT_PER_MINUTE", "60"))
 OFFLINE_MODE = os.environ.get("CORECHECK_OFFLINE", "False").lower() in (
     "true", "1", "yes"
 )

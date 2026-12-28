@@ -5,7 +5,10 @@
 import os
 import json
 import base64
-from flask import Flask, Blueprint, request, jsonify, Response, stream_with_context
+import threading
+import time
+from pathlib import Path
+from flask import Flask, Blueprint, request, jsonify, Response, stream_with_context, send_from_directory
 
 # Config & Services
 from config import (
@@ -17,6 +20,9 @@ from config import (
     CORS_ORIGINS,
     RAG_DEFAULT_TOP_K,
     RAG_MAX_TOP_K,
+    PROJECT_DIR,
+    MAX_REQUEST_BYTES,
+    RATE_LIMIT_PER_MINUTE,
 )
 from services.session_service import session_service
 from services.question_service import question_service
@@ -29,11 +35,34 @@ from workflows.interview_workflow import adaptive_interview_workflow
 
 api = Blueprint("api", __name__)
 
+_rate_limit_lock = threading.Lock()
+_rate_limit_windows = {}
+
+
+def _allowed_cors_origins():
+    if CORS_ORIGINS.strip() == "*":
+        return "*"
+    return [origin.strip() for origin in CORS_ORIGINS.split(",") if origin.strip()]
+
 def apply_cors_headers(response):
-    response.headers["Access-Control-Allow-Origin"] = "*"
+    request_origin = request.headers.get("Origin")
+    allowed = _allowed_cors_origins()
+    if allowed == "*" or request_origin in allowed:
+        response.headers["Access-Control-Allow-Origin"] = request_origin or "*"
     response.headers["Access-Control-Allow-Headers"] = "Content-Type,Authorization"
     response.headers["Access-Control-Allow-Methods"] = "GET,POST,PUT,DELETE,OPTIONS"
     return response
+
+
+def _rate_limit_exceeded(client_key: str) -> bool:
+    """Simple per-process beta limiter for expensive API requests."""
+    now = time.monotonic()
+    window_start, count = _rate_limit_windows.get(client_key, (now, 0))
+    if now - window_start >= 60:
+        window_start, count = now, 0
+    count += 1
+    _rate_limit_windows[client_key] = (window_start, count)
+    return count > RATE_LIMIT_PER_MINUTE
 
 
 # ── HEALTH & STATUS ──────────────────────────────────────────
@@ -630,15 +659,52 @@ def create_app(test_config=None):
     application.config.update({
         "TESTING": False,
         "DEBUG": DEBUG,
+        "MAX_CONTENT_LENGTH": MAX_REQUEST_BYTES,
     })
     if test_config:
         application.config.update(test_config)
 
     try:
         from flask_cors import CORS
-        CORS(application, origins=CORS_ORIGINS)
+        CORS(application, origins=_allowed_cors_origins())
     except ImportError:
         application.after_request(apply_cors_headers)
+
+    @application.before_request
+    def protect_expensive_requests():
+        if application.config.get("TESTING"):
+            return None
+        if request.method not in {"POST", "PUT", "DELETE"}:
+            return None
+        if not (request.path == "/chat" or request.path.startswith("/api/")):
+            return None
+        client_ip = request.headers.get("X-Forwarded-For", request.remote_addr or "unknown").split(",")[0].strip()
+        key = f"{client_ip}:{request.path}"
+        with _rate_limit_lock:
+            limited = _rate_limit_exceeded(key)
+        if limited:
+            response = jsonify({"error": "Too many requests. Please wait a minute and try again."})
+            response.status_code = 429
+            response.headers["Retry-After"] = "60"
+            return response
+        return None
+
+    @application.errorhandler(413)
+    def request_too_large(_error):
+        return jsonify({"error": "Request is too large for the beta service."}), 413
+
+    frontend_dir = Path(PROJECT_DIR) / "frontend"
+
+    @application.get("/")
+    def frontend_index():
+        return send_from_directory(str(frontend_dir), "index.html")
+
+    @application.get("/<path:asset>")
+    def frontend_asset(asset):
+        allowed_assets = {"script.js", "style.css", "favicon.ico"}
+        if asset in allowed_assets:
+            return send_from_directory(str(frontend_dir), asset)
+        return jsonify({"error": "Not found"}), 404
 
     application.register_blueprint(api)
     return application

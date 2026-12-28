@@ -3,7 +3,9 @@
 // Frontend Controller
 // =============================================================
 
-const API_BASE = "http://localhost:5000";
+// Same-origin in production; keep local file:// usage compatible with the
+// existing developer workflow where the frontend is opened directly.
+const API_BASE = window.location.protocol === "file:" ? "http://localhost:5000" : "";
 
 // ── MARKDOWN CONFIG ───────────────────────────────────────────
 if (typeof marked !== "undefined") {
