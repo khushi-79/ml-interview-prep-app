@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>CoreCheck — Developer Interview Workspace</title>
+  <title>CoreCheck — Interview Prep Workspace</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css" />
   <link rel="stylesheet" href="style.css" />
 </head>
@@ -18,7 +18,7 @@
           <span class="logo-mark">✦</span>
           <h1 class="logo">CoreCheck</h1>
         </div>
-        <p class="tagline">Developer Interview Workspace</p>
+        <p class="tagline">Interview Prep Workspace</p>
       </div>
 
       <!-- Nav -->
@@ -162,7 +162,7 @@
           <div class="info-banner hidden" id="offlineBanner">
             <span class="info-banner-icon">⚠</span>
             <div>
-              <strong>Backend not reachable.</strong> Make sure <code>python app.py</code> is running in your terminal, and that <code>GEMINI_API_KEY</code> is set in <code>backend/.env</code>. You can still browse questions and structure your answers offline.
+              <strong>Service temporarily unreachable.</strong> Please refresh the page or try again in a moment.
             </div>
           </div>
 
@@ -209,13 +209,13 @@
           <details class="about-section">
             <summary>What is CoreCheck? (and how it works)</summary>
             <div class="about-body">
-              <p><strong>CoreCheck</strong> is a local-first developer interview prep workspace. It has three layers:</p>
+              <p><strong>CoreCheck</strong> is an interactive interview prep workspace for ML, Backend, and Systems roles. It has three layers:</p>
               <ul>
                 <li><strong>Question Bank</strong> — 5 topic areas (ML/DL, Transformers/LLMs, RAG/Agents, Backend APIs, System Design) with difficulty tags and rubric guidelines.</li>
-                <li><strong>Grounded References (RAG)</strong> — When you request references or evaluate an answer, the app retrieves relevant chunks from curated markdown notes using hybrid BM25 + dense embedding search.</li>
-                <li><strong>Rubric Evaluator</strong> — Your answer is scored across Technical Accuracy, Key Concepts, Trade-offs, and Clarity. When the Gemini API is unavailable, a local heuristic fallback is used.</li>
+                <li><strong>Grounded References (RAG)</strong> — When you request references or evaluate an answer, the app retrieves relevant chunks from curated technical notes using hybrid keyword + semantic search.</li>
+                <li><strong>Rubric Evaluator</strong> — Your answer is scored across Technical Accuracy, Key Concepts, Trade-offs, and Clarity, with an automatic heuristic fallback if AI evaluation is temporarily unavailable.</li>
               </ul>
-              <p class="about-note">If the backend is offline or no API key is set, the question browser and answer notepad still work. AI features (evaluation, coaching, dense retrieval) need a valid <code>GEMINI_API_KEY</code> in <code>backend/.env</code>.</p>
+              <p class="about-note">You can browse questions, practice structured answers, and track your session progress directly in your browser. AI evaluation, coaching, and semantic search run automatically when the service is online.</p>
             </div>
           </details>
 
