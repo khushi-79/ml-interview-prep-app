@@ -12,11 +12,12 @@ QUESTIONS_DIR = DATA_DIR / "questions"
 SESSIONS_DIR = DATA_DIR / "sessions"
 KNOWLEDGE_BASE_DIR = DATA_DIR / "knowledge_base"
 
-# Ensure runtime directories exist
-DATA_DIR.mkdir(parents=True, exist_ok=True)
-QUESTIONS_DIR.mkdir(parents=True, exist_ok=True)
-SESSIONS_DIR.mkdir(parents=True, exist_ok=True)
-KNOWLEDGE_BASE_DIR.mkdir(parents=True, exist_ok=True)
+# Ensure runtime directories exist (skip gracefully on read-only filesystems like Vercel)
+for _runtime_dir in (DATA_DIR, QUESTIONS_DIR, SESSIONS_DIR, KNOWLEDGE_BASE_DIR):
+    try:
+        _runtime_dir.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
 
 try:
     from dotenv import load_dotenv

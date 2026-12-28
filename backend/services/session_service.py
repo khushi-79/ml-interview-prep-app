@@ -23,7 +23,10 @@ class SessionService:
         repository: Optional[SessionStore] = None,
     ):
         self.sessions_dir = Path(sessions_dir) if sessions_dir else SESSIONS_DIR
-        self.sessions_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            self.sessions_dir.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
         db_path = self.sessions_dir / "corecheck.db"
         self.repository = repository or create_session_repository(db_path=db_path)
         # Backward-compatible alias for existing routes and integrations. New
