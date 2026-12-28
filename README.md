@@ -78,3 +78,12 @@ corecheck/
 ## Status
 
 Currently available as a local project. Deployment is not done yet.
+
+## Vercel beta deployment
+
+CoreCheck can be deployed as a Flask Python Function on Vercel. Import this
+repository from GitHub, select the repository root, and add the runtime secrets
+in Vercel project settings. Required values include `GEMINI_API_KEY`,
+`STORAGE_BACKEND=postgres`, and the Supabase `DATABASE_URL`. Keep
+`RAG_BUILD_EMBEDDINGS_ON_STARTUP=False`; embeddings are indexed separately with
+`backend/scripts/index_embeddings.py`.
