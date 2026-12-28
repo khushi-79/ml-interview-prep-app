@@ -1,0 +1,42 @@
+[
+  {
+    "id": "flashattention-memory",
+    "query": "How does FlashAttention reduce HBM memory traffic?",
+    "expected_sources": ["transformers_attention.md"]
+  },
+  {
+    "id": "adamw-decoupled-decay",
+    "query": "Why is AdamW weight decay decoupled from the gradient update?",
+    "expected_sources": ["ml_fundamentals.md"]
+  },
+  {
+    "id": "kafka-idempotency",
+    "query": "How should a Kafka consumer handle idempotency and duplicate messages?",
+    "expected_sources": ["backend_and_data_systems.md"]
+  },
+  {
+    "id": "pagedattention",
+    "query": "How does PagedAttention reduce KV cache memory fragmentation?",
+    "expected_sources": ["llm_inference_and_rag.md"]
+  },
+  {
+    "id": "hnsw-rag",
+    "query": "What is the role of HNSW in semantic vector retrieval?",
+    "expected_sources": ["llm_inference_and_rag.md"]
+  },
+  {
+    "id": "two-tower-retrieval",
+    "query": "How do two-tower models generate candidates for recommendation systems?",
+    "expected_sources": ["ml_system_design.md"]
+  },
+  {
+    "id": "grouped-query-attention",
+    "query": "Why does grouped-query attention reduce KV cache memory usage?",
+    "expected_sources": ["transformers_attention.md"]
+  },
+  {
+    "id": "api-rate-limiting",
+    "query": "How should a production API implement rate limiting and backpressure?",
+    "expected_sources": ["backend_and_data_systems.md"]
+  }
+]

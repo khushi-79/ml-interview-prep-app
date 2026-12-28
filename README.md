@@ -47,6 +47,18 @@ python backend/scripts/index_embeddings.py
 Embedding generation is intentionally separate from web startup so deployments do
 not unexpectedly spend time or API quota rebuilding the vector index.
 
+### Retrieval evaluation
+
+Run the deterministic benchmark against the curated query set:
+
+```powershell
+python backend/scripts/evaluate_rag.py --mode bm25 --top-k 5
+python backend/scripts/evaluate_rag.py --mode hybrid --top-k 5
+```
+
+The report includes Hit Rate, MRR, and NDCG. The evaluation labels are source
+documents or chunk IDs, so the benchmark is reproducible without an LLM judge.
+
 ## Project Structure
 
 ```text
