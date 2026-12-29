@@ -56,31 +56,19 @@ class AdaptiveInterviewWorkflow:
     def _route_answer(self, state: InterviewWorkflowState) -> Dict[str, Any]:
         evaluation = state.get("evaluation", {})
         score = float(evaluation.get("overall_score", 0.0))
-        missing = evaluation.get("missing_concepts", [])
-        is_weak = score < 6.0 or bool(missing)
+        needs_review = score < 6.0
         current_index = state.get("current_index", 0)
         total_questions = state.get("total_questions", len(state.get("questions", [])))
 
         if current_index + 1 >= total_questions:
-            if is_weak and state.get("attempt_number", 1) >= 3:
-                return {
-                    "next_action": "complete",
-                    "needs_review": True,
-                    "follow_up_reason": "Three attempts used. Review the model explanation after this interview.",
-                }
-            return {"next_action": "complete"}
-        if is_weak and state.get("attempt_number", 1) >= 3:
             return {
-                "next_action": "advance",
-                "needs_review": True,
-                "follow_up_reason": "Three attempts used. This topic has been marked for review.",
+                "next_action": "complete",
+                "needs_review": needs_review,
             }
-        if is_weak:
-            return {
-                "next_action": "follow_up",
-                "follow_up_reason": "Target the concepts that were missed or weakly explained.",
-            }
-        return {"next_action": "advance"}
+        return {
+            "next_action": "advance",
+            "needs_review": needs_review,
+        }
 
     def _advance(self, state: InterviewWorkflowState) -> Dict[str, Any]:
         next_index = state.get("current_index", 0) + 1

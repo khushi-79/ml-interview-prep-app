@@ -1154,11 +1154,9 @@ function renderMockState() {
   });
 
   mockAnswerInput.value = "";
-  const attempts = activeMockState.attempts_by_question || {};
   const hints = activeMockState.hint_counts || {};
-  const attemptNumber = Math.min(3, (attempts[currQ.id] || 0) + 1);
   if (mockAttemptStatus) {
-    mockAttemptStatus.textContent = `Attempt ${attemptNumber} of 3 · ${hints[currQ.id] || 0} hints used`;
+    mockAttemptStatus.textContent = `Stage ${currIdx + 1} of ${total} · ${hints[currQ.id] || 0} hints used`;
   }
   if (mockHintBtn) {
     mockHintBtn.disabled = (hints[currQ.id] || 0) >= 3;
@@ -1482,7 +1480,7 @@ mockSubmitAnswerBtn && mockSubmitAnswerBtn.addEventListener("click", async () =>
   }
 
   mockSubmitAnswerBtn.disabled    = true;
-  mockSubmitAnswerBtn.textContent = "Saving…";
+  mockSubmitAnswerBtn.textContent = "Evaluating & Saving…";
 
   try {
     const res = await fetch(`${API_BASE}/api/mock/answer`, {
@@ -1500,11 +1498,13 @@ mockSubmitAnswerBtn && mockSubmitAnswerBtn.addEventListener("click", async () =>
       const previousIndex = activeMockState?.current_index || 0;
       activeMockState = data.mock_interview;
       renderMockState();
-      if (data.next_action === "follow_up" && activeMockState.current_index === previousIndex) {
-        showToast(
-          data.follow_up_reason || "Let’s strengthen this answer with a focused follow-up.",
-          "info"
-        );
+      const latestSub = (activeMockState.submissions || []).slice(-1)[0];
+      if (latestSub && latestSub.evaluation) {
+        const sc = Number(latestSub.evaluation.overall_score || 0).toFixed(1);
+        const msg = activeMockState.status === "completed"
+          ? `Mock complete! Final question scored ${sc}/10.`
+          : `Q${previousIndex + 1} scored ${sc}/10 — moving to next stage.`;
+        showToast(msg, "success");
       }
     } else {
       const errData = await res.json().catch(() => ({}));
@@ -1542,8 +1542,9 @@ mockHintBtn && mockHintBtn.addEventListener("click", async () => {
     if (mockHintText) mockHintText.textContent = data.hint;
     if (mockHintMeta) mockHintMeta.textContent = `Hint ${data.hint_number} of 3 · ${data.hints_remaining} remaining`;
     if (mockAttemptStatus) {
-      const attempts = activeMockState.attempts_by_question || {};
-      mockAttemptStatus.textContent = `Attempt ${Math.min(3, (attempts[currQ.id] || 0) + 1)} of 3 · ${data.hint_number} hints used`;
+      const currIdx = activeMockState?.current_index || 0;
+      const total = activeMockState?.total_questions || 3;
+      mockAttemptStatus.textContent = `Stage ${currIdx + 1} of ${total} · ${data.hint_number} hints used`;
     }
     activeMockState.hint_counts = activeMockState.hint_counts || {};
     activeMockState.hint_counts[currQ.id] = data.hint_number;

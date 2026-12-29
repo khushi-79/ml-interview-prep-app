@@ -2341,10 +2341,45 @@ body {
   }
 
   .home-container,
+  .drill-container,
   .practice-container,
   .mock-container {
-    padding: 16px 14px;
+    padding: 16px 12px;
     overflow-x: hidden;
+  }
+
+  .app {
+    height: 100dvh;
+  }
+
+  .question-card,
+  .practice-answer-box,
+  .evaluation-scorecard,
+  .mock-question-card,
+  .mock-replay-card {
+    padding: 14px;
+  }
+
+  .mcq-option-card {
+    padding: 11px 12px;
+    gap: 10px;
+  }
+
+  .scorecard-header,
+  .mock-header,
+  .mock-replay-header,
+  .mock-actions-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .mock-actions-row button {
+    width: 100%;
+  }
+
+  .chat-input-wrapper {
+    gap: 6px;
   }
 
   .home-hero {
