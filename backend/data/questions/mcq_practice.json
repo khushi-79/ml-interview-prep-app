@@ -280,5 +280,135 @@
       "minimum_passing_score": 7
     },
     "ideal_answer": "Option C is correct. Each FP16 weight is 2 bytes (7B ~ 14 GB), while INT8 is 1 byte per weight (7B ~ 7 GB), achieving an approximate 50% memory reduction."
+  },
+  {
+    "id": "mcq-ml-basic-01",
+    "type": "mcq",
+    "topic": "Machine Learning Fundamentals",
+    "subtopic": "Overfitting & Generalization",
+    "difficulty": "Basic",
+    "tags": ["overfitting", "generalization", "basics"],
+    "question": "A model gets 99% accuracy on its training data, but only 60% accuracy on new unseen test data. What is happening?",
+    "options": [
+      "A) Underfitting — the model is too simple to learn the pattern.",
+      "B) Overfitting — the model memorized the training data instead of learning general patterns.",
+      "C) Data leakage — the test set was copied into the training set.",
+      "D) Vanishing gradients — the weights stopped updating early."
+    ],
+    "correct_answer": "B",
+    "explanation": "When a model performs great on training data but poorly on unseen test data, it has overfit: it memorized noise or quirks in the training set rather than learning rules that generalize.",
+    "rubric": {
+      "key_concepts": [
+        "High training accuracy with low test accuracy indicates overfitting",
+        "Overfitting means memorizing training noise rather than generalizing"
+      ],
+      "trade_offs_and_edge_cases": [],
+      "minimum_passing_score": 7
+    },
+    "ideal_answer": "Option B is correct. Overfitting happens when a model fits the training data too closely (including noise) and fails to generalize to new data."
+  },
+  {
+    "id": "mcq-dl-basic-01",
+    "type": "mcq",
+    "topic": "Deep Learning, NLP & Computer Vision",
+    "subtopic": "Neural Network Basics",
+    "difficulty": "Basic",
+    "tags": ["activation", "relu", "neural-networks", "basics"],
+    "question": "Why do neural networks use non-linear activation functions like ReLU between layers?",
+    "options": [
+      "A) Without non-linearity, stacking multiple layers collapses into a single linear equation.",
+      "B) Activation functions automatically normalize every input image to 224x224 pixels.",
+      "C) ReLU removes the need for backpropagation during training.",
+      "D) Activation functions compress the model weights to 8-bit integers."
+    ],
+    "correct_answer": "A",
+    "explanation": "A linear combination of linear layers is still just one linear function. Non-linear activations like ReLU let the network learn curves, boundaries, and complex patterns.",
+    "rubric": {
+      "key_concepts": [
+        "Linear layers without activation collapse into a single linear transformation",
+        "Non-linearity enables learning complex non-linear patterns"
+      ],
+      "trade_offs_and_edge_cases": [],
+      "minimum_passing_score": 7
+    },
+    "ideal_answer": "Option A is correct. Non-linear activations like ReLU allow stacked layers to represent complex non-linear relationships instead of collapsing into one linear function."
+  },
+  {
+    "id": "mcq-rag-basic-01",
+    "type": "mcq",
+    "topic": "LLMs / RAG / Agents",
+    "subtopic": "RAG Fundamentals",
+    "difficulty": "Basic",
+    "tags": ["rag", "llm", "grounding", "basics"],
+    "question": "What is the main goal of Retrieval-Augmented Generation (RAG) when building an LLM app?",
+    "options": [
+      "A) To retrain all weights of the base LLM on every user query.",
+      "B) To fetch relevant up-to-date or private context and include it in the prompt so the LLM gives grounded answers.",
+      "C) To replace the tokenizer with a SQL database.",
+      "D) To double the GPU clock speed during inference."
+    ],
+    "correct_answer": "B",
+    "explanation": "RAG retrieves relevant snippets from your documents or database at query time and passes them into the LLM prompt, reducing hallucinations without expensive model retraining.",
+    "rubric": {
+      "key_concepts": [
+        "RAG fetches relevant external context at query time",
+        "Injects retrieved context into the prompt to ground answers"
+      ],
+      "trade_offs_and_edge_cases": [],
+      "minimum_passing_score": 7
+    },
+    "ideal_answer": "Option B is correct. RAG retrieves relevant context from a knowledge base and supplies it in the prompt so the LLM answers using accurate, up-to-date information."
+  },
+  {
+    "id": "mcq-be-basic-01",
+    "type": "mcq",
+    "topic": "Backend, APIs & Data Systems",
+    "subtopic": "Databases & Indexing",
+    "difficulty": "Basic",
+    "tags": ["sql", "indexing", "database", "basics"],
+    "question": "Why do we add an index to a frequently queried database column (like `user_email`)?",
+    "options": [
+      "A) To encrypt the column values automatically.",
+      "B) To speed up lookups so the database doesn't have to scan every row in the table.",
+      "C) To delete duplicate rows from the table on every read.",
+      "D) To convert SQL queries into GraphQL."
+    ],
+    "correct_answer": "B",
+    "explanation": "An index builds a fast lookup structure (like a B-Tree) so the database can jump directly to matching rows instead of scanning the entire table row by row.",
+    "rubric": {
+      "key_concepts": [
+        "Indexes avoid full table scans on frequent lookups",
+        "Speeds up reads at the cost of extra storage and slightly slower writes"
+      ],
+      "trade_offs_and_edge_cases": [],
+      "minimum_passing_score": 7
+    },
+    "ideal_answer": "Option B is correct. An index lets the database locate matching rows quickly without scanning the whole table."
+  },
+  {
+    "id": "mcq-sys-basic-01",
+    "type": "mcq",
+    "topic": "System Design & MLOps",
+    "subtopic": "Caching Basics",
+    "difficulty": "Basic",
+    "tags": ["caching", "redis", "latency", "basics"],
+    "question": "Why do backend systems often place an in-memory cache (like Redis) in front of a primary database?",
+    "options": [
+      "A) To permanently replace backups and disk storage.",
+      "B) To serve frequent read requests much faster from memory and reduce load on the database.",
+      "C) To compile Python code into C++.",
+      "D) To bypass HTTPS encryption."
+    ],
+    "correct_answer": "B",
+    "explanation": "Reading from RAM in a cache is orders of magnitude faster than hitting disk/database queries, cutting response latency and protecting the database from repeated identical reads.",
+    "rubric": {
+      "key_concepts": [
+        "In-memory cache serves hot reads with low latency",
+        "Reduces read load on the primary database"
+      ],
+      "trade_offs_and_edge_cases": [],
+      "minimum_passing_score": 7
+    },
+    "ideal_answer": "Option B is correct. A cache serves frequent reads from fast memory, lowering latency and offloading traffic from the primary database."
   }
 ]

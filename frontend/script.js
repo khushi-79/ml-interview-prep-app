@@ -98,6 +98,7 @@ const pqPrevBtn             = document.getElementById("pqPrevBtn");
 const pqNextBtn             = document.getElementById("pqNextBtn");
 const pqToggleReferencesBtn = document.getElementById("pqToggleReferencesBtn");
 const pqToggleAnswerBtn     = document.getElementById("pqToggleAnswerBtn");
+const pqExplainSimplyBtn    = document.getElementById("pqExplainSimplyBtn");
 const pqSkipReviewedBtn     = document.getElementById("pqSkipReviewedBtn");
 const pqEvaluateBtn         = document.getElementById("pqEvaluateBtn");
 const pqReferencesCard      = document.getElementById("pqReferencesCard");
@@ -172,6 +173,10 @@ const sendBtn            = document.getElementById("sendBtn");
 const newChatBtn         = document.getElementById("newChatBtn");
 const previousChatsList  = document.getElementById("previousChatsList");
 const sidebarNewChatBtn  = document.getElementById("sidebarNewChatBtn");
+const chatAttachBtn         = document.getElementById("chatAttachBtn");
+const chatAttachmentInput   = document.getElementById("chatAttachmentInput");
+const chatAttachmentPreview = document.getElementById("chatAttachmentPreview");
+let pendingChatAttachments  = [];
 
 // Voice & Speech Elements
 const voiceToggleBtn    = document.getElementById("voiceToggleBtn");
@@ -845,6 +850,13 @@ async function loadGroundedReferences() {
 }
 
 pqToggleReferencesBtn && pqToggleReferencesBtn.addEventListener("click", loadGroundedReferences);
+
+pqExplainSimplyBtn && pqExplainSimplyBtn.addEventListener("click", () => {
+  if (!currentPracticeQuestion) return;
+  const qText = currentPracticeQuestion.question || "";
+  switchMode("chat");
+  sendMessage(`Explain this question and its core concept in simple, beginner-friendly words:\n\n"${qText}"`);
+});
 
 // Ideal answer toggle
 pqToggleAnswerBtn && pqToggleAnswerBtn.addEventListener("click", () => {
@@ -2043,15 +2055,118 @@ function renderChatMessage(role, text = "", isThinking = false) {
   return wrapper;
 }
 
+function renderAttachmentPreview() {
+  if (!chatAttachmentPreview) return;
+  chatAttachmentPreview.innerHTML = "";
+  if (!pendingChatAttachments.length) {
+    chatAttachmentPreview.classList.add("hidden");
+    return;
+  }
+  chatAttachmentPreview.classList.remove("hidden");
+  pendingChatAttachments.forEach((att, idx) => {
+    const chip = document.createElement("div");
+    chip.className = "attachment-chip";
+    if (att.preview_url) {
+      const img = document.createElement("img");
+      img.src = att.preview_url;
+      img.alt = att.name;
+      chip.appendChild(img);
+    }
+    const nameSpan = document.createElement("span");
+    nameSpan.textContent = att.name;
+    chip.appendChild(nameSpan);
+
+    const removeBtn = document.createElement("button");
+    removeBtn.type = "button";
+    removeBtn.className = "attachment-remove-btn";
+    removeBtn.textContent = "×";
+    removeBtn.title = "Remove attachment";
+    removeBtn.addEventListener("click", () => {
+      pendingChatAttachments.splice(idx, 1);
+      renderAttachmentPreview();
+    });
+    chip.appendChild(removeBtn);
+    chatAttachmentPreview.appendChild(chip);
+  });
+}
+
+function handleSelectedChatFiles(files) {
+  if (!files || !files.length) return;
+  Array.from(files).slice(0, 3).forEach(file => {
+    if (file.size > 5 * 1024 * 1024) {
+      showToast(`"${file.name}" is larger than 5 MB.`, "warning");
+      return;
+    }
+    const isImage = file.type.startsWith("image/");
+    const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+    const reader = new FileReader();
+    if (isImage || isPdf) {
+      reader.onload = () => {
+        const result = String(reader.result || "");
+        const base64 = result.includes(",") ? result.split(",")[1] : result;
+        pendingChatAttachments.push({
+          name: file.name,
+          mime_type: file.type || (isPdf ? "application/pdf" : "image/png"),
+          data_base64: base64,
+          preview_url: isImage ? result : null,
+        });
+        renderAttachmentPreview();
+      };
+      reader.readAsDataURL(file);
+    } else {
+      reader.onload = () => {
+        pendingChatAttachments.push({
+          name: file.name,
+          mime_type: file.type || "text/plain",
+          text_content: String(reader.result || ""),
+        });
+        renderAttachmentPreview();
+      };
+      reader.readAsText(file);
+    }
+  });
+}
+
+chatAttachBtn && chatAttachBtn.addEventListener("click", () => {
+  if (chatAttachmentInput) chatAttachmentInput.click();
+});
+
+chatAttachmentInput && chatAttachmentInput.addEventListener("change", (e) => {
+  handleSelectedChatFiles(e.target.files);
+  e.target.value = "";
+});
+
+userInput && userInput.addEventListener("paste", (e) => {
+  const items = e.clipboardData ? Array.from(e.clipboardData.items || []) : [];
+  const imageFiles = items
+    .filter(item => item.kind === "file" && item.type.startsWith("image/"))
+    .map(item => item.getAsFile())
+    .filter(Boolean);
+  if (imageFiles.length) {
+    e.preventDefault();
+    handleSelectedChatFiles(imageFiles);
+    showToast("Screenshot attached!", "info");
+  }
+});
+
 async function sendMessage(messageText) {
-  const text = messageText || (userInput ? userInput.value.trim() : "");
+  const rawText = messageText || (userInput ? userInput.value.trim() : "");
+  const attachmentsToSend = !messageText ? pendingChatAttachments.slice() : [];
+  const text = rawText || (attachmentsToSend.length ? "Please review and explain the attached file." : "");
   if (!text) return;
 
   stopVoicePlayback();
-  if (userInput) { userInput.value = ""; autoResize(userInput); }
-  if (sendBtn)   sendBtn.disabled = true;
+  if (userInput && !messageText) { userInput.value = ""; autoResize(userInput); }
+  if (!messageText) {
+    pendingChatAttachments = [];
+    renderAttachmentPreview();
+  }
+  if (sendBtn) sendBtn.disabled = true;
 
-  renderChatMessage("user", text);
+  const attLabel = attachmentsToSend.length
+    ? `\n\n📎 ${attachmentsToSend.map(a => a.name).join(", ")}`
+    : "";
+  renderChatMessage("user", text + attLabel);
   const botWrapper = renderChatMessage("bot", "", true);
   const botContent = botWrapper.querySelector(".message-content");
 
@@ -2059,10 +2174,21 @@ async function sendMessage(messageText) {
   let streamDone  = false;
 
   try {
+    const apiAttachments = attachmentsToSend.map(({ name, mime_type, data_base64, text_content }) => ({
+      name,
+      mime_type,
+      ...(data_base64 ? { data_base64 } : {}),
+      ...(text_content !== undefined ? { text_content } : {}),
+    }));
     const res = await fetch(`${API_BASE}/chat`, {
       method:  "POST",
       headers: { "Content-Type": "application/json" },
-      body:    JSON.stringify({ message: text, session_id: currentSessionId, thread_id: currentThreadId }),
+      body:    JSON.stringify({
+        message: text,
+        session_id: currentSessionId,
+        thread_id: currentThreadId,
+        attachments: apiAttachments,
+      }),
     });
 
     const reader  = res.body.getReader();

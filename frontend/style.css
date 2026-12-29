@@ -2551,6 +2551,41 @@ body {
 /* hidden utility */
 .hidden { display: none !important; }
 
+/* ── AI COACH ATTACHMENTS ─────────────────────────────────── */
+.chat-attachment-preview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 18px 0;
+}
+.attachment-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 4px 8px;
+  font-size: 0.75rem;
+  color: var(--text-primary);
+}
+.attachment-chip img {
+  width: 24px;
+  height: 24px;
+  object-fit: cover;
+  border-radius: 4px;
+}
+.attachment-remove-btn {
+  background: none;
+  border: none;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  font-size: 0.9rem;
+  line-height: 1;
+  padding: 0 2px;
+}
+.attachment-remove-btn:hover { color: #ef4444; }
+
 
 /* ── MOCK HISTORY SIDEBAR ─────────────────────────── */
 .mock-history-section { margin-top: 4px; }

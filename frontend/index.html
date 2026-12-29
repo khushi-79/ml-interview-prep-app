@@ -264,6 +264,7 @@
               <button class="action-btn secondary" id="pqNextBtn">Next →</button>
               <button class="action-btn outline" id="pqToggleReferencesBtn">References</button>
               <button class="action-btn outline" id="pqToggleAnswerBtn">Ideal Answer</button>
+              <button class="action-btn outline" id="pqExplainSimplyBtn" title="Explain this question in simple words using AI Coach">Explain Simply</button>
               <button class="action-btn outline hidden" id="pqSkipReviewedBtn" title="Accept model answer and mark 0/10 without writing">Mark Reviewed (0/10)</button>
               <button class="action-btn primary" id="pqEvaluateBtn">Evaluate</button>
             </div>
@@ -515,13 +516,17 @@
             <button id="voiceCancelBtn" class="voice-cancel-btn" type="button" title="Stop listening">✕ Cancel</button>
           </div>
 
+          <div class="chat-attachment-preview hidden" id="chatAttachmentPreview"></div>
+
           <div class="input-area">
+            <input type="file" id="chatAttachmentInput" class="hidden" accept="image/*,.pdf,.txt,.md,.py,.js,.ts,.json,.sql,.csv,.yaml,.yml,.html,.css" />
+            <button id="chatAttachBtn" class="mic-record-btn" type="button" title="Attach image, screenshot, PDF, or code file" aria-label="Attach file">📎</button>
             <button id="voiceRecordBtn" class="mic-record-btn" type="button" title="Voice Recorder: Speak your query" aria-label="Record voice">
               <span id="micIcon" class="mic-icon">🎙️</span>
             </button>
             <textarea
               id="userInput"
-              placeholder="Ask a question or click 🎙️ to speak…"
+              placeholder="Ask a question, paste a screenshot, or attach a file…"
               rows="1"
             ></textarea>
             <button id="sendBtn">Send</button>

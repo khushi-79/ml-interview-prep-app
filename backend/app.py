@@ -411,15 +411,18 @@ CRITICAL RULES:
 @api.route("/chat", methods=["POST"])
 def chat():
     """
-    Streaming chat endpoint with optional RAG grounding.
+    Streaming chat endpoint with optional RAG grounding and multimodal attachments.
     Scopes conversation history by session_id.
-    Payload: { message: str, session_id?: str, use_rag?: bool }
+    Payload: { message: str, session_id?: str, use_rag?: bool, attachments?: list }
     """
     data = request.get_json()
-    if not data or "message" not in data:
-        return jsonify({"error": "Missing 'message' field"}), 400
+    if not data:
+        return jsonify({"error": "Missing JSON payload"}), 400
 
-    user_message = data["message"].strip()
+    attachments = data.get("attachments") or []
+    user_message = (data.get("message") or "").strip()
+    if not user_message and attachments:
+        user_message = "Please review and explain the attached file."
     if not user_message:
         return jsonify({"error": "Message cannot be empty"}), 400
 
@@ -442,10 +445,12 @@ def chat():
                 system_prompt = GROUNDED_SYSTEM_PROMPT.format(context=grounded["context"])
                 citations = grounded["citations"]
 
-        # Stream chat with optional grounded prompt
+        # Stream chat with optional grounded prompt & attachments
         kwargs = {"user_message": user_message, "history": history}
         if system_prompt:
             kwargs["system_prompt"] = system_prompt
+        if attachments:
+            kwargs["attachments"] = attachments
 
         for event in gemini_service.stream_chat(**kwargs):
             if "error" in event:
@@ -457,7 +462,9 @@ def chat():
 
         if full_reply:
             complete_text = "".join(full_reply)
-            session_service.add_turn(session_id, user_message, complete_text, thread_id=thread_id)
+            att_names = [a.get("name", "file") for a in attachments if isinstance(a, dict)]
+            stored_msg = f"{user_message} [Attached: {', '.join(att_names)}]" if att_names else user_message
+            session_service.add_turn(session_id, stored_msg, complete_text, thread_id=thread_id)
 
         # Send citations metadata as a final event before DONE
         if citations:

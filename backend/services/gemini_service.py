@@ -74,14 +74,16 @@ class GeminiService:
         self,
         user_message: str,
         history: List[Dict[str, Any]],
-        system_prompt: str = DEFAULT_SYSTEM_PROMPT
+        system_prompt: str = DEFAULT_SYSTEM_PROMPT,
+        attachments: Optional[List[Dict[str, Any]]] = None,
     ) -> Generator[Dict[str, Any], None, None]:
         """
         Stream chat completion with automatic model fallback.
         Yields dictionaries: {"chunk": str} or {"error": str}
         """
-        # Fast path greeting
-        if self.is_greeting(user_message):
+        attachments = attachments or []
+        # Fast path greeting (only when no attachments are included)
+        if not attachments and self.is_greeting(user_message):
             greeting = self.get_greeting_response()
             yield {"chunk": greeting}
             return
@@ -101,9 +103,19 @@ class GeminiService:
                 "role": item.get("role", "user"),
                 "parts": [{"text": p.get("text", "")} for p in item.get("parts", [])]
             })
+        user_parts: List[Dict[str, Any]] = [{"text": user_message}]
+        for att in attachments:
+            name = att.get("name", "attachment")
+            text_content = att.get("text_content")
+            data_base64 = att.get("data_base64")
+            mime_type = att.get("mime_type")
+            if text_content is not None:
+                user_parts.append({"text": f"\n\n--- Attached file: {name} ---\n{str(text_content)[:30000]}"})
+            elif data_base64 and mime_type:
+                user_parts.append({"inlineData": {"mimeType": mime_type, "data": data_base64}})
         rest_contents.append({
             "role": "user",
-            "parts": [{"text": user_message}]
+            "parts": user_parts
         })
 
         payload = {
