@@ -957,6 +957,21 @@ body {
   flex-direction: column;
   gap: 12px;
 }
+.practice-answer-box.mcq-actions-only {
+  background: transparent !important;
+  border: none !important;
+  padding: 0 !important;
+}
+.action-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+.scorecard-verdict.verdict-incorrect {
+  background: rgba(239, 68, 68, 0.14);
+  color: #f87171;
+  border-color: rgba(239, 68, 68, 0.3);
+}
 
 .field-label {
   font-size: 0.74rem;
@@ -1201,11 +1216,25 @@ body {
   align-items: center;
   margin-bottom: 6px;
 }
+.ref-section-title {
+  color: #e2e8f0;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+[data-theme="light"] .ref-section-title {
+  color: #1e293b;
+}
 .reference-snippet-text {
-  color: #71717a;
-  white-space: pre-wrap;
+  color: #cbd5e1;
   font-family: inherit;
 }
+.reference-snippet-text p { margin: 0 0 6px 0; }
+.reference-snippet-text p:last-child { margin-bottom: 0; }
+.reference-snippet-text ul,
+.reference-snippet-text ol { margin: 4px 0 6px 18px; padding: 0; }
+.reference-snippet-text li { margin-bottom: 3px; }
+.reference-snippet-text strong { color: #f8fafc; font-weight: 600; }
+[data-theme="light"] .reference-snippet-text strong { color: #0f172a; }
 
 /* Ideal answer */
 .ideal-answer-card {

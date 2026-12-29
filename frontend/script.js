@@ -214,6 +214,10 @@ function renderMath(element) {
   }
 }
 
+function getDefaultThreadId(sessionId) {
+  return "th_" + String(sessionId || "default").replace(/[^a-zA-Z0-9]/g, "").slice(0, 8) + "_main";
+}
+
 // ── APPLICATION STATE ─────────────────────────────────────────
 let currentMode             = "home";
 let practiceQuestions       = [];
@@ -221,7 +225,8 @@ let currentPracticeIndex    = 0;
 let currentPracticeQuestion = null;
 let activeMockState         = null;
 let topicsData              = [];
-let currentThreadId         = localStorage.getItem("corecheck_active_thread") || "main";
+const _storedThread         = localStorage.getItem("corecheck_active_thread");
+let currentThreadId         = (_storedThread && _storedThread !== "main") ? _storedThread : getDefaultThreadId(currentSessionId);
 let chatThreads             = [];
 let voiceAutoPlay           = localStorage.getItem("corecheck_voice_reply") === "true";
 let activeSpeechRecognition = null;
@@ -594,15 +599,24 @@ function renderPracticeQuestion() {
 
   // Handle MCQ vs Written question UI
   const isMcq = currentPracticeQuestion.type === "mcq";
+  const answerBox = practiceUserAnswer ? practiceUserAnswer.closest(".practice-answer-box") : null;
+  const answerBoxHeader = practiceUserAnswer ? practiceUserAnswer.previousElementSibling : null;
   if (isMcq) {
-    if (pqAnswerLabel) pqAnswerLabel.textContent = "Your Reasoning (Optional)";
-    practiceUserAnswer.placeholder = "Explain your reasoning or trade-offs here (optional, factored into your score)...";
+    if (answerBox) answerBox.classList.add("mcq-actions-only");
+    if (answerBoxHeader) answerBoxHeader.classList.add("hidden");
+    if (practiceUserAnswer) practiceUserAnswer.classList.add("hidden");
     renderMcqOptions();
   } else {
+    if (answerBox) answerBox.classList.remove("mcq-actions-only");
     if (pqMcqContainer) pqMcqContainer.classList.add("hidden");
+    if (answerBoxHeader) answerBoxHeader.classList.remove("hidden");
+    if (practiceUserAnswer) practiceUserAnswer.classList.remove("hidden");
     if (pqAnswerLabel) pqAnswerLabel.textContent = "Your Answer";
-    practiceUserAnswer.placeholder = "Write or speak your answer here — cover the core concept, trade-offs, and when you'd use it in production…";
+    if (practiceUserAnswer) {
+      practiceUserAnswer.placeholder = "Write or speak your answer here — cover the core concept, trade-offs, and when you'd use it in production…";
+    }
   }
+  updatePracticeActionStates();
 
   // Restore Ideal Answer state
   const isRevealed = Boolean(practiceRevealedCache[qid]);
@@ -698,9 +712,10 @@ function renderMcqOptions() {
     `;
 
     optCard.addEventListener("click", () => {
+      if (practiceEvalsCache[qid]) return; // lock once checked
       practiceSelectedOptions[qid] = key;
-      setPracticeCache("mcq_options", practiceSelectedOptions);
       renderMcqOptions();
+      updatePracticeActionStates();
     });
 
     pqMcqContainer.appendChild(optCard);
@@ -726,17 +741,51 @@ randomQuestionBtn && randomQuestionBtn.addEventListener("click", () => {
   }
 });
 
+function updatePracticeActionStates() {
+  if (!currentPracticeQuestion) return;
+  const qid = currentPracticeQuestion.id;
+  const isMcq = currentPracticeQuestion.type === "mcq";
+  const hasMultiple = practiceQuestions.length > 1;
+  if (pqPrevBtn) pqPrevBtn.disabled = !hasMultiple;
+  if (pqNextBtn) pqNextBtn.disabled = !hasMultiple;
+
+  if (isMcq && pqEvaluateBtn) {
+    const isEvaluated = Boolean(practiceEvalsCache[qid]);
+    const hasSelection = Boolean(practiceSelectedOptions[qid]);
+    pqEvaluateBtn.textContent = isEvaluated ? "Checked ✓" : "Check Answer";
+    pqEvaluateBtn.disabled = !hasSelection || isEvaluated;
+  } else if (pqEvaluateBtn) {
+    pqEvaluateBtn.textContent = "Evaluate";
+    pqEvaluateBtn.disabled = false;
+  }
+}
+
 pqPrevBtn && pqPrevBtn.addEventListener("click", () => {
   if (practiceQuestions.length > 0) {
+    const hadDraft = currentPracticeQuestion && currentPracticeQuestion.type !== "mcq" && practiceUserAnswer && practiceUserAnswer.value.trim().length > 0;
     saveCurrentQuestionDraft();
+    if (hadDraft) showToast("Draft saved", "info");
     currentPracticeIndex = (currentPracticeIndex - 1 + practiceQuestions.length) % practiceQuestions.length;
     renderPracticeQuestion();
   }
 });
 
-pqNextBtn && pqNextBtn.addEventListener("click", () => {
+pqNextBtn && pqNextBtn.addEventListener("click", async () => {
   if (practiceQuestions.length > 0) {
-    saveCurrentQuestionDraft();
+    const qid = currentPracticeQuestion ? currentPracticeQuestion.id : null;
+    const isMcq = currentPracticeQuestion && currentPracticeQuestion.type === "mcq";
+    if (isMcq && qid && practiceSelectedOptions[qid] && !practiceEvalsCache[qid]) {
+      setPracticeCache("mcq_options", practiceSelectedOptions);
+      await evaluatePracticeAnswer({
+        user_answer: "",
+        revealed_answer: Boolean(practiceRevealedCache[qid]),
+        selected_option: practiceSelectedOptions[qid],
+      });
+    } else {
+      const hadDraft = currentPracticeQuestion && !isMcq && practiceUserAnswer && practiceUserAnswer.value.trim().length > 0;
+      saveCurrentQuestionDraft();
+      if (hadDraft) showToast("Draft saved", "info");
+    }
     currentPracticeIndex = (currentPracticeIndex + 1) % practiceQuestions.length;
     renderPracticeQuestion();
   }
@@ -767,26 +816,25 @@ async function loadGroundedReferences() {
 
     if (res.ok) {
       const data = await res.json();
-      if (pqReferencesMethod) pqReferencesMethod.textContent = data.retrieval_method || "hybrid";
+      if (pqReferencesMethod) pqReferencesMethod.textContent = "Study Notes";
 
       if (data.citations && data.citations.length > 0) {
         pqReferencesBody.innerHTML = "";
         data.citations.forEach(c => {
           const item = document.createElement("div");
           item.className  = "reference-snippet-item";
+          const formattedSnippet = typeof marked !== "undefined"
+            ? marked.parse(c.snippet || "")
+            : escapeHtml(c.snippet || "");
           item.innerHTML  = `
             <div class="reference-snippet-header">
-              <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
-                <span class="ref-pill">Source #${c.ref_number}</span>
-                <strong style="color:#e2e8f0; font-size:0.78rem;">${escapeHtml(c.source_file)}</strong>
-                <span style="color:#475569; font-size:0.72rem;">${escapeHtml(c.section)}</span>
-              </div>
-              <span style="color:#475569; font-size:0.68rem; font-family:monospace;">${(Number(c.score || 0) * 100).toFixed(0)}%</span>
+              <strong class="ref-section-title">${escapeHtml(c.section || "Reference Note")}</strong>
             </div>
-            <div class="reference-snippet-text">${escapeHtml(c.snippet)}</div>
+            <div class="reference-snippet-text">${formattedSnippet}</div>
           `;
           pqReferencesBody.appendChild(item);
         });
+        renderMath(pqReferencesBody);
       } else {
         pqReferencesBody.innerHTML = `<p style="color:#71717a">No matching references found for this question.</p>`;
       }
@@ -850,6 +898,10 @@ async function evaluatePracticeAnswer(opts = {}) {
     }
 
     const data = await res.json();
+    if (currentPracticeQuestion.type === "mcq" && payload.selected_option) {
+      practiceSelectedOptions[qid] = payload.selected_option;
+      setPracticeCache("mcq_options", practiceSelectedOptions);
+    }
     practiceEvalsCache[qid] = data.evaluation;
     setPracticeCache("evals", practiceEvalsCache);
 
@@ -857,11 +909,13 @@ async function evaluatePracticeAnswer(opts = {}) {
     if (currentPracticeQuestion.type === "mcq") {
       renderMcqOptions();
     }
+    updatePracticeActionStates();
   } catch (err) {
     showToast(`Evaluation failed: ${err.message}`, "error");
   } finally {
-    pqEvaluateBtn.disabled    = false;
-    pqEvaluateBtn.textContent = "Evaluate";
+    if (pqEvaluateBtn) {
+      updatePracticeActionStates();
+    }
   }
 }
 
@@ -923,8 +977,29 @@ pqSkipReviewedBtn && pqSkipReviewedBtn.addEventListener("click", async () => {
 function renderEvaluationScorecard(ev, shouldScroll = true) {
   if (!ev || !pqScorecard) return;
 
-  scorecardVerdict.textContent    = ev.verdict || "Evaluated";
-  scorecardOverallNum.textContent = Number(ev.overall_score).toFixed(1);
+  const isMcq = currentPracticeQuestion && currentPracticeQuestion.type === "mcq";
+  const overallDen = document.querySelector("#pqScorecard .overall-den");
+  const breakdownGrid = document.querySelector("#pqScorecard .scorecard-breakdown-grid");
+  const strengthsBlock = document.querySelector("#pqScorecard .strengths-block");
+  const missingBlock = document.querySelector("#pqScorecard .missing-block");
+
+  if (isMcq) {
+    const isCorrect = Number(ev.overall_score) >= 7;
+    const mcqIds = practiceQuestions.filter(q => q.type === "mcq").map(q => q.id);
+    const answeredMcqs = mcqIds.filter(id => practiceEvalsCache[id]);
+    const correctMcqs = answeredMcqs.filter(id => Number(practiceEvalsCache[id].overall_score) >= 7);
+    scorecardVerdict.textContent = `${isCorrect ? "Correct" : "Incorrect"} · Quiz ${correctMcqs.length}/${answeredMcqs.length || 1}`;
+    scorecardVerdict.classList.toggle("verdict-incorrect", !isCorrect);
+    scorecardOverallNum.textContent = isCorrect ? "✓" : "✗";
+    if (overallDen) overallDen.classList.add("hidden");
+    if (breakdownGrid) breakdownGrid.classList.add("hidden");
+  } else {
+    scorecardVerdict.textContent    = ev.verdict || "Evaluated";
+    scorecardVerdict.classList.remove("verdict-incorrect");
+    scorecardOverallNum.textContent = Number(ev.overall_score).toFixed(1);
+    if (overallDen) overallDen.classList.remove("hidden");
+    if (breakdownGrid) breakdownGrid.classList.remove("hidden");
+  }
 
   const bd       = ev.breakdown || {};
   const techAcc  = bd.technical_accuracy       ?? 7;
@@ -946,12 +1021,14 @@ function renderEvaluationScorecard(ev, shouldScroll = true) {
     const li = document.createElement("li"); li.textContent = s;
     scorecardStrengthsList.appendChild(li);
   });
+  if (strengthsBlock) strengthsBlock.classList.toggle("hidden", !(ev.strengths && ev.strengths.length));
 
   scorecardMissingList.innerHTML = "";
   (ev.missing_concepts || []).forEach(m => {
     const li = document.createElement("li"); li.textContent = m;
     scorecardMissingList.appendChild(li);
   });
+  if (missingBlock) missingBlock.classList.toggle("hidden", !(ev.missing_concepts && ev.missing_concepts.length));
 
   if (ev.misconceptions_or_errors?.length) {
     scorecardErrorsList.innerHTML = "";
@@ -1559,7 +1636,7 @@ function renderChatThreads() {
       try {
         await fetch(`${API_BASE}/api/chat/threads/${t.thread_id}?session_id=${currentSessionId}`, { method: "DELETE" });
         if (t.thread_id === currentThreadId) {
-          currentThreadId = "main";
+          currentThreadId = getDefaultThreadId(currentSessionId);
           localStorage.setItem("corecheck_active_thread", currentThreadId);
           await loadPastHistory(currentThreadId);
         }
@@ -2103,8 +2180,8 @@ async function resetSession() {
     ? crypto.randomUUID()
     : "sess_" + Math.random().toString(36).substring(2, 10);
   localStorage.setItem("corecheck_session_id", currentSessionId);
-  currentThreadId = "main";
-  localStorage.setItem("corecheck_active_thread", "main");
+  currentThreadId = getDefaultThreadId(currentSessionId);
+  localStorage.setItem("corecheck_active_thread", currentThreadId);
 
   // Reset practice caches
   practiceDraftsCache = {};

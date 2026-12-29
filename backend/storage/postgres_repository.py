@@ -88,13 +88,14 @@ class PostgresSessionRepository:
     def add_message(self, session_id: str, role: str, content: str, **kwargs: Any) -> None:
         now = kwargs.get("timestamp") or datetime.now()
         thread_id = kwargs.get("thread_id") or "main"
+        default_title = (content[:36] + "...") if role == "user" and len(content) > 36 else (content if role == "user" else "Conversation")
         self.upsert_session(session_id)
         with self.storage.connect() as conn:
             conn.execute("""
                 INSERT INTO chat_threads (thread_id, session_id, title, created_at, updated_at)
                 VALUES (%s, %s, %s, %s, %s)
                 ON CONFLICT(thread_id) DO NOTHING
-            """, (thread_id, session_id, "Conversation", now, now))
+            """, (thread_id, session_id, default_title, now, now))
             conn.execute("""
                 INSERT INTO messages (session_id, thread_id, role, content, audio_transcription, timestamp)
                 VALUES (%s, %s, %s, %s, %s, %s)
