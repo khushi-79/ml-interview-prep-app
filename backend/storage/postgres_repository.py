@@ -126,12 +126,42 @@ class PostgresSessionRepository:
     def save_mock_state(self, session_id: str, mock_state: Dict[str, Any]) -> None:
         self.upsert_session(session_id)
         now = datetime.now()
+        state_json = _json_value(mock_state)
+        interview_id = mock_state.get("interview_id")
+        summary = mock_state.get("summary") or {}
+        score = summary.get("average_score")
+        verdict = summary.get("verdict")
+        created_at = mock_state.get("started_at") or now
         with self.storage.connect() as conn:
             conn.execute("""
                 INSERT INTO mock_interviews (session_id, state, updated_at)
                 VALUES (%s, %s, %s)
                 ON CONFLICT(session_id) DO UPDATE SET state = EXCLUDED.state, updated_at = EXCLUDED.updated_at
-            """, (session_id, _json_value(mock_state), now))
+            """, (session_id, state_json, now))
+            if interview_id:
+                conn.execute("""
+                    INSERT INTO mock_interview_records (
+                        interview_id, session_id, difficulty, role_target, status,
+                        score, verdict, state, created_at, updated_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT(interview_id) DO UPDATE SET
+                        status = EXCLUDED.status,
+                        score = EXCLUDED.score,
+                        verdict = EXCLUDED.verdict,
+                        state = EXCLUDED.state,
+                        updated_at = EXCLUDED.updated_at
+                """, (
+                    interview_id,
+                    session_id,
+                    mock_state.get("difficulty") or "Mixed",
+                    mock_state.get("role_target") or "Senior ML Engineer",
+                    mock_state.get("status") or "in_progress",
+                    score,
+                    verdict,
+                    state_json,
+                    created_at,
+                    now,
+                ))
 
     def get_mock_state(self, session_id: str) -> Optional[Dict[str, Any]]:
         with self.storage.connect() as conn:

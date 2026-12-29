@@ -232,9 +232,7 @@ class SessionService:
         }
         self.db.save_mock_state(session_id, mock_state)
         self.db.save_interview_attempt(session_id, mock_state)
-        session = self.get_or_create_session(session_id)
-        session["mock_interview"] = mock_state
-        self.save_session(session)
+        self._cache.setdefault(session_id, {})["mock_interview"] = mock_state
         return mock_state
 
     def get_mock_state(self, session_id: str) -> Optional[Dict[str, Any]]:
@@ -415,9 +413,7 @@ class SessionService:
             requested_at=datetime.now().isoformat(),
         )
         self.db.save_mock_state(session_id, mock)
-        session = self.get_or_create_session(session_id)
-        session["mock_interview"] = mock
-        self.save_session(session)
+        self._cache.setdefault(session_id, {})["mock_interview"] = mock
         return {
             "hint": hint,
             "hint_number": hint_number,

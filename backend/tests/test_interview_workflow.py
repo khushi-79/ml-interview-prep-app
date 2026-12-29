@@ -46,12 +46,13 @@ class TestAdaptiveInterviewWorkflow(unittest.TestCase):
         self.assertEqual(result["next_index"], 1)
         self.assertEqual(result["next_question"]["id"], "q2")
 
-    def test_weak_answer_repeats_current_topic(self):
+    def test_weak_answer_advances_and_marks_needs_review(self):
         result = AdaptiveInterviewWorkflow(FakeEvaluator(4.0, ["backpressure"])).process_answer(self.base_state())
         self.assertEqual(result["status"], "in_progress")
-        self.assertEqual(result["next_index"], 0)
-        self.assertEqual(result["next_question"]["id"], "q1")
-        self.assertEqual(result["next_action"], "follow_up")
+        self.assertEqual(result["next_index"], 1)
+        self.assertEqual(result["next_question"]["id"], "q2")
+        self.assertEqual(result["next_action"], "advance")
+        self.assertTrue(result.get("needs_review", False))
 
     def test_last_question_completes(self):
         state = self.base_state()
